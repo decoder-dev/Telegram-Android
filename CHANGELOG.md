@@ -2,6 +2,12 @@
 
 Notable BananaGram Android changes. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [13.2.2-rc.23]
+
+### Fixed
+
+- Reply previews no longer crash when the original message is unavailable but its quoted text is present. UI code now checks for resolved reply data before reading the reply object, while preserving the quote-to-deleted-messages feature.
+
 ## [13.2.2-rc.22]
 
 ### Fixed

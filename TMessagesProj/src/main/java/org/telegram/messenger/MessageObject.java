@@ -4045,7 +4045,7 @@ public class MessageObject {
         if (messageOwner != null && messageOwner.reply_to != null && messageOwner.reply_to.forum_topic && messageOwner.reply_to.reply_to_msg_id == messageOwner.reply_to.reply_to_top_id) {
             return false;
         }
-        boolean missing = replyMessageObject == null || replyMessageObject.messageOwner instanceof TLRPC.TL_messageEmpty || replyMessageObject.messageOwner.action instanceof TLRPC.TL_messageActionHistoryClear || replyMessageObject.messageOwner.action instanceof TLRPC.TL_messageActionTopicCreate;
+        boolean missing = !hasValidReplyMessageObjectData();
         if (missing
                 && org.telegram.messenger.banana.BananaHooks.quoteRepliesToDeleted(currentAccount)
                 && messageOwner != null && messageOwner.reply_to != null
@@ -4053,6 +4053,17 @@ public class MessageObject {
             return true;
         }
         return !missing;
+    }
+
+    public boolean hasValidReplyMessageObjectData() {
+        if (messageOwner != null && messageOwner.reply_to != null && messageOwner.reply_to.forum_topic && messageOwner.reply_to.reply_to_msg_id == messageOwner.reply_to.reply_to_top_id) {
+            return false;
+        }
+        if (replyMessageObject == null || replyMessageObject.messageOwner == null) {
+            return false;
+        }
+        TLRPC.Message replyMessage = replyMessageObject.messageOwner;
+        return !(replyMessage instanceof TLRPC.TL_messageEmpty || replyMessage.action instanceof TLRPC.TL_messageActionHistoryClear || replyMessage.action instanceof TLRPC.TL_messageActionTopicCreate);
     }
 
     @Deprecated
