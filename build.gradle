@@ -40,11 +40,10 @@ subprojects {
                     def manifestFile = file("${project.projectDir}/src/main/AndroidManifest.xml")
 
                     if (manifestFile.exists()) {
-                        def manifest = new XmlSlurper().parse(manifestFile)
-                        def manifestPackage = manifest.@package.text()
+                        def packageMatch = (manifestFile.getText('UTF-8') =~ /<manifest\b[^>]*\bpackage\s*=\s*["']([^"']+)["']/)
 
-                        if (manifestPackage) {
-                            namespace manifestPackage
+                        if (packageMatch.find()) {
+                            namespace packageMatch.group(1)
                         }
                     }
                 }
