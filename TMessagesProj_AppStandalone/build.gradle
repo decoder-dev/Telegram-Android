@@ -2,8 +2,8 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.telegram.build-app-plugin'
 
 repositories {
-    mavenCentral()
     google()
+    mavenCentral()
 }
 
 configurations {
