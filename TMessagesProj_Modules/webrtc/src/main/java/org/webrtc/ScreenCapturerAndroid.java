@@ -58,7 +58,7 @@ public class ScreenCapturerAndroid implements VideoCapturer, VideoSink {
   private long numCapturedFrames;
   @Nullable private MediaProjection mediaProjection;
   private boolean isDisposed;
-  private boolean captureStarted;
+  private volatile boolean captureStarted;
   @Nullable private MediaProjectionManager mediaProjectionManager;
 
   /**
@@ -147,6 +147,11 @@ public class ScreenCapturerAndroid implements VideoCapturer, VideoSink {
     }
     ThreadUtils.invokeAtFrontUninterruptibly(
         surfaceTextureHelper.getHandler(), this::stopCaptureOnSurfaceThread);
+  }
+
+  @Override
+  public boolean isCapturing() {
+    return captureStarted;
   }
 
   private void stopCaptureOnSurfaceThread() {

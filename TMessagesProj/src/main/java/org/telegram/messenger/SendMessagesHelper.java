@@ -2791,7 +2791,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 arr.add(newMsg);
                 StarsController.getInstance(currentAccount).beforeSendingMessage(newMsgObj);
 
-                if (msgObj.replyMessageObject != null) {
+                if (msgObj.replyMessageObject != null && msgObj.replyMessageObject.messageOwner != null) {
                     for (int i = 0; i < messages.size(); i++) {
                         if (messages.get(i).getId() == msgObj.replyMessageObject.getId()) {
                             newMsgObj.messageOwner.replyMessage = msgObj.replyMessageObject.messageOwner;

@@ -4135,7 +4135,7 @@ public class MessageObject {
                 }
             }
         }
-        if (replyMessageObject == null || replyMessageObject.messageOwner instanceof TLRPC.TL_messageEmpty || replyMessageObject.messageOwner.action instanceof TLRPC.TL_messageActionHistoryClear) {
+        if (!hasValidReplyMessageObjectData()) {
             messageText = replaceWithLink(getString(R.string.ActionPinnedNoText), "un1", fromUser != null ? fromUser : chat);
         } else {
             if (replyMessageObject.isMusic()) {
@@ -6068,7 +6068,7 @@ public class MessageObject {
                     boolean completed = !action.completed.isEmpty();
                     int id = !action.completed.isEmpty() ? action.completed.get(0) : !action.incompleted.isEmpty() ? action.incompleted.get(0) : 0;
                     TLRPC.TodoItem task = null;
-                    if (replyMessageObject != null && getMedia(replyMessageObject.messageOwner) instanceof TLRPC.TL_messageMediaToDo) {
+                    if (hasValidReplyMessageObjectData() && getMedia(replyMessageObject.messageOwner) instanceof TLRPC.TL_messageMediaToDo) {
                         TLRPC.TL_messageMediaToDo m = (TLRPC.TL_messageMediaToDo) getMedia(replyMessageObject.messageOwner);
                         for (int i = 0; i < m.todo.list.size(); ++i) {
                             TLRPC.TodoItem item = m.todo.list.get(i);
@@ -12038,7 +12038,7 @@ public class MessageObject {
         if (messageOwner.action != null) {
             return false;
         }
-        return hasReplies() || replyMessageObject != null && replyMessageObject.messageOwner.replies != null || getReplyTopMsgId() != 0;
+        return hasReplies() || replyMessageObject != null && replyMessageObject.messageOwner != null && replyMessageObject.messageOwner.replies != null || getReplyTopMsgId() != 0;
     }
 
     public boolean isComments() {

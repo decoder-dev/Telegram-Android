@@ -5750,7 +5750,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
 
         if (replyTextLayout == null && currentMessageObject.replyMessageObject != null) {
-            if (!isThreadChat || currentMessageObject.replyMessageObject.messageOwner.fwd_from == null || currentMessageObject.replyMessageObject.messageOwner.fwd_from.channel_post == 0) {
+            TLRPC.Message replyMessage = currentMessageObject.replyMessageObject.messageOwner;
+            if (!isThreadChat || replyMessage == null || replyMessage.fwd_from == null || replyMessage.fwd_from.channel_post == 0) {
                 return true;
             }
         }

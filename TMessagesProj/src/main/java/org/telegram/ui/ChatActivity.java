@@ -26106,9 +26106,9 @@ public class ChatActivity extends BaseFragment implements
                             }
                             groupChecked.add(group.groupId);
                         }
-                        if (messageObject != null && messageObject.replyMessageObject != null) {
+                        if (messageObject != null && messageObject.replyMessageObject != null && messageObject.replyMessageObject.messageOwner != null) {
                             MessageObject translatedReplyMessageObject = getMessagesController().getTranslateController().findReplyMessageObject(dialogId, messageObject.replyMessageObject.getId());
-                            if (translatedReplyMessageObject != null) {
+                            if (translatedReplyMessageObject != null && translatedReplyMessageObject.messageOwner != null) {
                                 messageObject.replyMessageObject.messageOwner.translatedText = translatedReplyMessageObject.messageOwner.translatedText;
                                 messageObject.replyMessageObject.messageOwner.translatedToLanguage = translatedReplyMessageObject.messageOwner.translatedToLanguage;
                                 if (messageObject.replyMessageObject.updateTranslation(true)) {
@@ -26589,7 +26589,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                     groupChecked.add(group.groupId);
                 }
-                if (cellMessageObject.replyMessageObject != null && cellMessageObject.replyMessageObject.getId() == messageObject.getId() && cellMessageObject.replyMessageObject.getDialogId() == messageObject.getDialogId()) {
+                if (cellMessageObject.replyMessageObject != null && cellMessageObject.replyMessageObject.messageOwner != null && messageObject.messageOwner != null && cellMessageObject.replyMessageObject.getId() == messageObject.getId() && cellMessageObject.replyMessageObject.getDialogId() == messageObject.getDialogId()) {
                     cellMessageObject.replyMessageObject.messageOwner.translatedText = messageObject.messageOwner.translatedText;
                     cellMessageObject.replyMessageObject.messageOwner.translatedToLanguage = messageObject.messageOwner.translatedToLanguage;
                     cellMessageObject.replyMessageObject.messageOwner.translatedSummaryText = messageObject.messageOwner.translatedSummaryText;
@@ -26633,7 +26633,7 @@ public class ChatActivity extends BaseFragment implements
                 ChatMessageCell cell = (ChatMessageCell) child;
                 MessageObject cellMessageObject = cell.getMessageObject();
                 boolean update = false;
-                if (cellMessageObject != null && messageIds.contains(cellMessageObject.getId()) && cellMessageObject.replyMessageObject != null && cellMessageObject.replyMessageObject.getId() == translatedReplyMessageObject.getId()) {
+                if (cellMessageObject != null && cellMessageObject.messageOwner != null && messageIds.contains(cellMessageObject.getId()) && cellMessageObject.replyMessageObject != null && cellMessageObject.replyMessageObject.messageOwner != null && translatedReplyMessageObject != null && translatedReplyMessageObject.messageOwner != null && cellMessageObject.replyMessageObject.getId() == translatedReplyMessageObject.getId()) {
                     cellMessageObject.replyMessageObject.messageOwner.translatedText = translatedReplyMessageObject.messageOwner.translatedText;
                     cellMessageObject.replyMessageObject.messageOwner.translatedToLanguage = translatedReplyMessageObject.messageOwner.translatedToLanguage;
                     if (cellMessageObject.replyMessageObject.updateTranslation(false)) {
@@ -26831,8 +26831,9 @@ public class ChatActivity extends BaseFragment implements
                     idsToRemove = new ArrayList<>();
                 }
                 idsToRemove.add(waitingForReplies.keyAt(a));
-                if (!(object.messageOwner.action instanceof TLRPC.TL_messageActionPinMessage) && object.replyMessageObject.messageOwner.fwd_from != null && MessageObject.getPeerId(object.replyMessageObject.messageOwner.fwd_from.saved_from_peer) == dialog_id && object.replyMessageObject.messageOwner.fwd_from.channel_post != 0) {
-                    MessageObject obj = messagesDict[0].get(object.replyMessageObject.messageOwner.fwd_from.channel_post);
+                TLRPC.Message replyMessage = object.replyMessageObject.messageOwner;
+                if (replyMessage != null && object.messageOwner != null && !(object.messageOwner.action instanceof TLRPC.TL_messageActionPinMessage) && replyMessage.fwd_from != null && replyMessage.fwd_from.saved_from_peer != null && MessageObject.getPeerId(replyMessage.fwd_from.saved_from_peer) == dialog_id && replyMessage.fwd_from.channel_post != 0) {
+                    MessageObject obj = messagesDict[0].get(replyMessage.fwd_from.channel_post);
                     if (obj != null && obj.messageOwner.replies != null) {
                         obj.messageOwner.replies.replies += 1;
                         obj.animateComments = true;
@@ -39181,7 +39182,7 @@ public class ChatActivity extends BaseFragment implements
                 TLRPC.WebPage webPage;
                 if (messageObject.isYouTubeVideo()) {
                     webPage = messageObject.messageOwner.media.webpage;
-                } else if (messageObject.replyMessageObject != null && messageObject.replyMessageObject.isYouTubeVideo()) {
+                } else if (messageObject.hasValidReplyMessageObjectData() && messageObject.replyMessageObject.isYouTubeVideo()) {
                     webPage = messageObject.replyMessageObject.messageOwner.media.webpage;
                     messageObject = messageObject.replyMessageObject;
                 } else {

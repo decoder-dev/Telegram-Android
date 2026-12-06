@@ -280,7 +280,7 @@ public class MessagePreviewParams {
             message.out = true;
             message.unread = false;
 
-            if (replyMessageObject != null) {
+            if (replyMessageObject != null && replyMessageObject.messageOwner != null) {
                 message.replyMessage = replyMessageObject.messageOwner;
                 message.reply_to = new TLRPC.TL_messageReplyHeader();
                 if (replyQuote != null) {
@@ -470,7 +470,7 @@ public class MessagePreviewParams {
         message.legacy = messageObject.messageOwner.legacy;
         message.restriction_reason = messageObject.messageOwner.restriction_reason;
         message.replyMessage = messageObject.messageOwner.replyMessage;
-        if (message.replyMessage == null && messageObject.replyMessageObject != null) {
+        if (message.replyMessage == null && messageObject.replyMessageObject != null && messageObject.replyMessageObject.messageOwner != null) {
             message.replyMessage = messageObject.replyMessageObject.messageOwner;
         }
         message.reply_to = messageObject.messageOwner.reply_to;
