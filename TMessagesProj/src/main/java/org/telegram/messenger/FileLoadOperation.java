@@ -302,7 +302,7 @@ public class FileLoadOperation {
         // iOS MultipartFetch: files above 512 KiB use 512 KiB parts and at most 8 in flight.
         // Animation downloads keep the stock cap of 4. No extra thread is started.
         final boolean bananaBoost = org.telegram.messenger.banana.BananaHooks.downloadUseBoostedChunks(currentAccount);
-        if ((preloadPrefixSize > 0 || MessagesController.getInstance(currentAccount).getfileExperimentalParams || bananaBoost) && !forceSmallChunk) {
+        if ((preloadPrefixSize > 0 || MessagesController.getInstance(currentAccount).config.getfileExperimentalParams.get() || bananaBoost) && !forceSmallChunk) {
             downloadChunkSizeBig = 1024 * 512;
             maxDownloadRequests = 8;
             maxDownloadRequestsBig = 8;
@@ -856,7 +856,7 @@ public class FileLoadOperation {
     // Snapshot the policy for this operation, including its connection pool.
     // Streams use it too, like TDLib, which shares one downloader between streaming and downloads.
     private void updateDownloadByteBudget() {
-        useDownloadByteBudget = !MessagesController.getInstance(currentAccount).downloadImprovementKillswitch &&
+        useDownloadByteBudget = !MessagesController.getInstance(currentAccount).config.downloadImprovementKillswitch.get() &&
                 totalBytesCount > 0 && key == null && !encryptFile && !isPreloadVideoOperation && preloadPrefixSize == 0;
         if (useDownloadByteBudget) {
             boolean premium = UserConfig.getInstance(currentAccount).isPremium();

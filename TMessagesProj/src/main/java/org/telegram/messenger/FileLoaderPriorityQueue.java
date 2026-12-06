@@ -91,7 +91,9 @@ public class FileLoaderPriorityQueue {
         int activeCount = 0;
         int lastPriority = 0;
         boolean pauseAllNextOperations = false;
-        int max = type == TYPE_LARGE ? MessagesController.getInstance(currentAccount).largeQueueMaxActiveOperations : MessagesController.getInstance(currentAccount).smallQueueMaxActiveOperations;
+        int max = type == TYPE_LARGE
+                ? MessagesController.getInstance(currentAccount).config.largeQueueMaxActiveOperations.get()
+                : MessagesController.getInstance(currentAccount).config.smallQueueMaxActiveOperations.get();
         max = org.telegram.messenger.banana.BananaHooks.downloadQueueMaxActive(currentAccount, max);
         tmpListOperations.clear();
         // Until the visible story can be shown, other large downloads wait, as they would share its bandwidth.

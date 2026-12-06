@@ -83,6 +83,21 @@ public final class BananaThemes {
         put(colors, Theme.key_chat_outBubbleGradientAnimated, 0);
         put(colors, Theme.key_chat_messageTextIn, foreground);
         put(colors, Theme.key_chat_messageTextOut, p.outgoingText);
+        // These roles still carried Telegram's blue/green defaults, so they broke the warm
+        // Banana palettes in reaction chips and the audio transcription controls.
+        putAll(colors, accent,
+                Theme.key_chat_inReactionButtonBackground,
+                Theme.key_chat_inReactionButtonText,
+                Theme.key_chat_compact_inTranscribeButton,
+                Theme.key_chat_compact_spokenWord);
+        putAll(colors, outgoingAccent,
+                Theme.key_chat_outReactionButtonBackground,
+                Theme.key_chat_outReactionButtonText,
+                Theme.key_chat_compact_outTranscribeButton,
+                Theme.key_chat_outSpokenWord);
+        putAll(colors, onAccent,
+                Theme.key_chat_inReactionButtonTextSelected,
+                Theme.key_chat_outReactionButtonTextSelected);
         put(colors, Theme.key_chat_inTimeText, secondary);
         put(colors, Theme.key_chat_outTimeText, p.outgoingSecondary);
         put(colors, Theme.key_chat_wallpaper, background);
