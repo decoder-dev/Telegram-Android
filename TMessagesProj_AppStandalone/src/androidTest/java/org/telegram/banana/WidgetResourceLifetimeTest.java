@@ -20,39 +20,62 @@ import static org.junit.Assert.*;
 /** Exercises service ownership without starting a native engine or using an account. */
 public class WidgetResourceLifetimeTest {
     @Test
-    public void warmupExpiresAndDoesNotUnbindARealSession() {
+    public void warmupExpiresWithoutUnbindingALiveProcess() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Field maxProcesses = null;
+            int oldMaxProcesses = -1;
+            Object engine = null;
+            BindingContext context = new BindingContext();
             try {
-                Object engine = engine();
-                BindingContext context = new BindingContext();
+                maxProcesses = Class.forName("org.telegram.utils.twidget.WidgetRemoteEngine").getDeclaredField("debugMaxProcesses");
+                maxProcesses.setAccessible(true);
+                oldMaxProcesses = maxProcesses.getInt(null);
+                maxProcesses.setInt(null, 2);
+                engine = engine();
                 invoke(engine, "prewarm", new Class<?>[]{Context.class}, context);
                 invoke(engine, "prewarm", new Class<?>[]{Context.class}, context);
                 assertEquals(1, context.binds);
-                Object binding = field(engine, "connection");
-                assertEquals(1, field(binding, "live"));
+                java.util.ArrayList<?> processes = (java.util.ArrayList<?>) field(engine, "processes");
+                assertEquals(1, processes.size());
+                Object process = processes.get(0);
+                assertEquals(0, field(process, "live"));
                 Handler main = (Handler) field(engine, "main");
-                Runnable expiry = (Runnable) field(binding, "endWarmup");
+                Runnable expiry = (Runnable) field(engine, "endPrewarm");
                 assertTrue("Warmup must have a bounded lifetime", main.hasCallbacks(expiry));
                 expiry.run();
                 assertEquals(1, context.unbinds);
-                assertNull(field(engine, "connection"));
+                assertTrue(processes.isEmpty());
                 assertFalse(main.hasCallbacks(expiry));
 
                 invoke(engine, "prewarm", new Class<?>[]{Context.class}, context);
-                binding = field(engine, "connection");
-                // One actual session holds the service in addition to the independent warmup hold.
-                set(binding, "live", 2);
-                invoke(engine, "releasePrewarm", new Class<?>[0]);
-                assertEquals(1, field(binding, "live"));
+                process = processes.get(0);
+                set(process, "live", 1);
+                expiry.run();
                 assertEquals(1, context.unbinds);
+                assertEquals(1, processes.size());
+                set(process, "live", 0);
                 invoke(engine, "releasePrewarm", new Class<?>[0]);
-                assertEquals(1, field(binding, "live"));
-                invoke(engine, "released", new Class<?>[]{binding.getClass()}, binding);
-                ((Runnable) field(binding, "idleUnbind")).run();
                 assertEquals(2, context.unbinds);
-                assertNull(field(engine, "connection"));
+                assertTrue(processes.isEmpty());
             } catch (Exception error) {
                 throw new AssertionError(error);
+            } finally {
+                if (engine != null) {
+                    try {
+                        java.util.ArrayList<?> processes = (java.util.ArrayList<?>) field(engine, "processes");
+                        for (Object process : processes) set(process, "live", 0);
+                        invoke(engine, "background", new Class<?>[0]);
+                        Handler main = (Handler) field(engine, "main");
+                        main.removeCallbacks((Runnable) field(engine, "endPrewarm"));
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (maxProcesses != null) {
+                    try {
+                        maxProcesses.setInt(null, oldMaxProcesses);
+                    } catch (IllegalAccessException ignored) {
+                    }
+                }
             }
         });
     }
@@ -62,15 +85,16 @@ public class WidgetResourceLifetimeTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             try {
                 Object engine = engine();
-                Class<?> bindingType = Class.forName(engine.getClass().getName() + "$Connection");
-                Constructor<?> bindingConstructor = bindingType.getDeclaredConstructor(engine.getClass());
-                bindingConstructor.setAccessible(true);
-                Object binding = bindingConstructor.newInstance(engine);
+                Class<?> processType = Class.forName(engine.getClass().getName() + "$EngineProcess");
+                Constructor<?> processConstructor = processType.getDeclaredConstructor(engine.getClass(),
+                        int.class, boolean.class, boolean.class);
+                processConstructor.setAccessible(true);
+                Object process = processConstructor.newInstance(engine, 1, false, false);
                 Class<?> clientType = Class.forName(engine.getClass().getName() + "$Client");
-                Constructor<?> constructor = clientType.getDeclaredConstructor(engine.getClass(), bindingType,
-                        int.class, Class.forName("org.telegram.utils.twidget.WidgetSandboxBackend"));
+                Constructor<?> constructor = clientType.getDeclaredConstructor(engine.getClass(), processType,
+                        Class.forName("org.telegram.utils.twidget.WidgetSandboxBackend"));
                 constructor.setAccessible(true);
-                Object client = constructor.newInstance(engine, binding, 0, null);
+                Object client = constructor.newInstance(engine, process, null);
                 byte[] part = new byte[128 * 1024];
                 Arrays.fill(part, (byte) 42);
                 invoke(client, "part", new Class<?>[]{byte[].class}, part);
@@ -124,6 +148,8 @@ public class WidgetResourceLifetimeTest {
         BindingContext() { super(InstrumentationRegistry.getInstrumentation().getTargetContext()); }
         @Override public Context getApplicationContext() { return this; }
         @Override public boolean bindService(Intent intent, ServiceConnection connection, int flags) { binds++; return true; }
+        @Override public boolean bindIsolatedService(Intent intent, int flags, String instanceName,
+                java.util.concurrent.Executor executor, ServiceConnection connection) { binds++; return true; }
         @Override public void unbindService(ServiceConnection connection) { unbinds++; }
     }
 }

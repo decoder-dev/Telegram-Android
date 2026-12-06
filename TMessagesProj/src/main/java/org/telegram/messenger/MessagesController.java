@@ -1166,11 +1166,12 @@ public class MessagesController extends BaseController implements NotificationCe
          * Read as the cell shows it: managed monoforums carry mentions without a badge and must not pass.
          * Community rows keep the dialog's own counters: their chats are not grouped yet while the filters are sorted.
          */
-        private static boolean isReadForFilter(MessagesController messagesController, TLRPC.Dialog d) {
+        private static boolean isReadForFilter(MessagesController messagesController, TLRPC.Dialog d, boolean includeMentions) {
             if (d instanceof TLRPC.TL_dialogCommunity) {
-                return messagesController.getDialogUnreadCount(d) == 0 && !d.unread_mark && d.unread_mentions_count == 0;
+                return messagesController.getDialogUnreadCount(d) == 0 && !d.unread_mark
+                        && (!includeMentions || d.unread_mentions_count == 0);
             }
-            return !messagesController.isDialogUnreadForList(d);
+            return !messagesController.isDialogUnreadForList(d, includeMentions);
         }
 
         /** ignoreRead: skip the exclude_read check (a read dialog kept in the list while it is open) */
@@ -1190,8 +1191,9 @@ public class MessagesController extends BaseController implements NotificationCe
             boolean skip = false;
 
             int mentions = org.telegram.messenger.banana.BananaHooks.visibleMentionCount(accountInstance.getCurrentAccount(), d.unread_mentions_count);
+            boolean includeMentions = !org.telegram.messenger.banana.BananaHooks.removePings(accountInstance.getCurrentAccount());
             if ((flags & DIALOG_FILTER_FLAG_EXCLUDE_MUTED) != 0 && messagesController.isDialogMuted(d.id, 0) && mentions == 0
-                    || !ignoreRead && (flags & DIALOG_FILTER_FLAG_EXCLUDE_READ) != 0 && isReadForFilter(messagesController, d) && mentions == 0) {
+                    || !ignoreRead && (flags & DIALOG_FILTER_FLAG_EXCLUDE_READ) != 0 && isReadForFilter(messagesController, d, includeMentions) && mentions == 0) {
                 return false;
             }
             if (dialogId > 0) {
@@ -1360,6 +1362,11 @@ public class MessagesController extends BaseController implements NotificationCe
 
     /** a dialog is unread for the "Show Unread" lists when its cell shows an unread badge, a mention or the unread mark */
     public boolean isDialogUnreadForList(TLRPC.Dialog d) {
+        return isDialogUnreadForList(d, true);
+    }
+
+    /** Same unread badge rule with mentions optionally omitted by BananaGram's remove-pings setting. */
+    public boolean isDialogUnreadForList(TLRPC.Dialog d, boolean includeMentions) {
         if (d == null) {
             return false;
         }
@@ -1368,19 +1375,19 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         if (d instanceof TLRPC.TL_dialogCommunity) {
             final UnreadCounts counts = getCommunityUnreadCount(-d.id);
-            return counts.unreadCount > 0 || counts.mentionCount > 0;
+            return counts.unreadCount > 0 || includeMentions && counts.mentionCount > 0;
         }
         final TLRPC.Chat chat = d.id < 0 ? getChat(-d.id) : null;
         if (chat != null && (chat.forum || chat.monoforum && ChatObject.canManageMonoForum(currentAccount, chat))) {
             // like DialogCell: the forum's badge comes from its topics; until they load only the dialog's counter tells
             // (the lists are resorted once topics load, see DialogsActivity topicsDidLoaded)
             if (topicsController.getTopics(chat.id) == null) {
-                return d.unread_count > 0 || d.unread_mentions_count > 0 && !chat.monoforum;
+                return d.unread_count > 0 || includeMentions && d.unread_mentions_count > 0 && !chat.monoforum;
             }
             final int[] counts = topicsController.getForumUnreadCount(chat.id);
-            return counts[0] > 0 || counts[1] > 0 && !chat.monoforum;
+            return counts[0] > 0 || includeMentions && counts[1] > 0 && !chat.monoforum;
         }
-        return d.unread_count > 0 || d.unread_mentions_count > 0 && !ChatObject.isMonoForum(chat);
+        return d.unread_count > 0 || includeMentions && d.unread_mentions_count > 0 && !ChatObject.isMonoForum(chat);
     }
 
     /**
