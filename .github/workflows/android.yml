@@ -97,7 +97,12 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
-          script: python3 scripts/run-android-smoke.py --serial emulator-5554 --voice-probe --expected-api ${{ matrix.api }} --expected-page-size 4096
+          script: |
+            SCREENSHOT_ARGS=
+            if [ "${{ matrix.api }}" -ge 35 ]; then
+              SCREENSHOT_ARGS=--no-screenshots
+            fi
+            python3 scripts/run-android-smoke.py --serial emulator-5554 --voice-probe --expected-api ${{ matrix.api }} --expected-page-size 4096 $SCREENSHOT_ARGS
       - name: Save test logs and unsigned-client screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

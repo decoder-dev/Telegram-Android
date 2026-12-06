@@ -15,6 +15,7 @@ parser.add_argument('--serial', required=True)
 parser.add_argument('--app-apk', type=Path, help='Exact debug app APK; required when several variants exist locally')
 parser.add_argument('--test-apk', type=Path, help='Matching instrumentation APK')
 parser.add_argument('--voice-probe', action='store_true', help='Download the public English model and decode a public Opus fixture')
+parser.add_argument('--no-screenshots', action='store_true', help='Run the same UI assertions without saving rendered frames')
 parser.add_argument('--expected-api', type=int)
 parser.add_argument('--expected-page-size', type=int)
 parser.add_argument('--output-dir', type=Path, default=Path('build/banana-smoke'))
@@ -204,8 +205,11 @@ def run_suite():
         # EN/RU rendering in four themes plus native regressions takes 5–8 minutes on
         # older images, and the glass scenarios pushed the full suite past eleven minutes
         # on API 36. Individual UI waits remain bounded; cap the whole suite too.
-        result = run('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', SUITE,
-                     'org.telegram.messenger.web.test/androidx.test.runner.AndroidJUnitRunner', timeout=1200)
+        command = ['shell', 'am', 'instrument', '-w', '-r', '-e', 'class', SUITE]
+        if args.no_screenshots:
+            command.extend(['-e', 'banana_capture_screenshots', 'false'])
+        command.append('org.telegram.messenger.web.test/androidx.test.runner.AndroidJUnitRunner')
+        result = run(*command, timeout=1200)
         return result, False
     except SystemExit as error:
         return str(error), True
@@ -293,7 +297,10 @@ if logcat_stream_path.exists():
     logcat += '\n--- Captured warnings and errors ---\n' + logcat_stream_path.read_text(errors='replace')[-500000:]
 (args.output_dir / 'logcat.log').write_text(logcat)
 # Preserve visual diagnostics even when another test in the same run fails.
-pulled, pull_log = pull_screens()
+if args.no_screenshots:
+    pulled, pull_log = True, 'Screenshot capture disabled; the full UI navigation and assertions still ran.\n'
+else:
+    pulled, pull_log = pull_screens()
 (args.output_dir / 'screenshots.log').write_text(pull_log)
 if not suite_passed(output, instrumentation_failed):
     print(output)

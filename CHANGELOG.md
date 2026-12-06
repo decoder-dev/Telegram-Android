@@ -2,6 +2,20 @@
 
 Notable BananaGram Android changes. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [13.4.4-rc.24]
+
+### Telegram base
+
+- Update the official Telegram base to 13.4.4 (7407), retaining BananaGram changes.
+
+### Fixed
+
+- Palette card taps now persist the selected BananaGram palette and apply the matching Telegram theme slot. The Graphite card also keeps its selected indicator.
+
+### Preview
+
+- The Liquid Glass settings preview now includes incoming and outgoing message bubbles.
+
 ## [13.2.2-rc.23]
 
 ### Fixed

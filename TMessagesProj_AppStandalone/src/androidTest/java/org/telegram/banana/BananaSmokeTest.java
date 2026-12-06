@@ -1242,6 +1242,9 @@ public class BananaSmokeTest {
     }
 
     private static void writeScreenshot(Instrumentation instrumentation, String name) throws Exception {
+        if ("false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots", "true"))) {
+            return;
+        }
         File directory = instrumentation.getTargetContext().getExternalFilesDir("banana-smoke");
         assertNotNull(directory);
         assertTrue(directory.isDirectory() || directory.mkdirs());
