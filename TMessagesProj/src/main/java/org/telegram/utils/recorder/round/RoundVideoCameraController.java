@@ -232,8 +232,8 @@ final class RoundVideoCameraController {
     private OpenRequest warmOpenRequest;
     /** Open requests without a first result yet; camera thread only. */
     private int unsettledOpenRequests;
-    /** Camera thread to quit once {@link #unsettledOpenRequests} drops to zero after release. */
-    private HandlerThread quitWhenOpensSettle;
+    /** Camera thread to quit after opens settle and every owned device reports onClosed. */
+    private HandlerThread quitWhenCameraResourcesSettle;
     private long warmCameraOpenRequestedNs;
     private long cameraCloseRequestedNs;
     private long switchSelectionStartedNs;
@@ -422,12 +422,13 @@ final class RoundVideoCameraController {
                 recorder.stop();
                 recorder = null;
             }
-            if (unsettledOpenRequests > 0) {
-                // A result posted to a quit looper is dropped and its device never closed, so
-                // the thread lives until every open request has answered.
-                diagnostics.log("release waits for camera open results: pending="
-                        + unsettledOpenRequests);
-                quitWhenOpensSettle = thread;
+            if (unsettledOpenRequests > 0 || !closingDevices.isEmpty()) {
+                // Keep the callback looper alive until late open results are closed and each
+                // adopted device has reported onClosed, otherwise callbacks retain camera state.
+                diagnostics.log("release waits for camera resources: pendingOpens="
+                        + unsettledOpenRequests + ", closingDevices=" + closingDevices.size());
+                quitWhenCameraResourcesSettle = thread;
+                maybeQuitCameraThreadAfterRelease();
             } else {
                 thread.quitSafely();
             }
@@ -477,12 +478,7 @@ final class RoundVideoCameraController {
             if (settled) return;
             settled = true;
             unsettledOpenRequests--;
-            HandlerThread thread = quitWhenOpensSettle;
-            if (unsettledOpenRequests <= 0 && thread != null) {
-                quitWhenOpensSettle = null;
-                diagnostics.log("camera open results settled after release; quitting thread");
-                thread.quitSafely();
-            }
+            maybeQuitCameraThreadAfterRelease();
         }
 
         private boolean isCurrent() {
@@ -542,9 +538,9 @@ final class RoundVideoCameraController {
 
         @Override
         public void onClosed(@NonNull CameraDevice device) {
-            // A device that failed before opening is still closed by the delegate and tracked in
-            // closingDevices until this callback, so it is forwarded after any delivery.
-            if (delivered && !released) delegate.onClosed(device);
+            // Always forward closure for an adopted device, including after release, so the
+            // controller can drop its owned/closing references before the callback looper quits.
+            if (delivered) delegate.onClosed(device);
         }
     }
 
@@ -1001,6 +997,7 @@ final class RoundVideoCameraController {
                 + ", closing=" + closingDevices.size()
                 + ", afterClose=" + afterClose
                 + ", closeElapsedMs=" + elapsedMs(cameraCloseRequestedNs));
+        maybeQuitCameraThreadAfterRelease();
         if (!closingDevices.isEmpty()) return;
         AfterClose action = afterClose;
         afterClose = AfterClose.NONE;
@@ -1026,6 +1023,16 @@ final class RoundVideoCameraController {
             default:
                 break;
         }
+    }
+
+    private void maybeQuitCameraThreadAfterRelease() {
+        HandlerThread thread = quitWhenCameraResourcesSettle;
+        if (!released || thread == null || unsettledOpenRequests > 0 || !closingDevices.isEmpty()) {
+            return;
+        }
+        quitWhenCameraResourcesSettle = null;
+        diagnostics.log("camera open results and owned devices settled after release; quitting thread");
+        thread.quitSafely();
     }
 
     /** Closes every owned device and opens the requested camera again once all are gone. */
