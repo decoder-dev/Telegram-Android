@@ -13,6 +13,7 @@ import android.view.View;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Test;
+import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.banana.BananaConfig;
@@ -237,6 +238,8 @@ public class BananaSmokeTest {
         }, "The initial host must finish its navigation before Extras is opened", 60000);
         assertFalse("Use a fresh emulator, never a signed-in account", org.telegram.messenger.UserConfig.getInstance(0).isClientActivated());
         assertFalse("Use a fresh emulator, never a signed-in account", org.telegram.messenger.UserConfig.getInstance(1).isClientActivated());
+        final int originalLiteModeFlags = LiteMode.getValue(true);
+        final boolean originalGlassBubbles = BananaConfig.get(0, Option.GLASS_BUBBLES);
         checkAutomaticProxyVisibility(instrumentation, activity);
         scenario(instrumentation, "photo-viewer-initialization");
         // Regression: first initialization used to add PiP through a null menuItem.
@@ -437,6 +440,12 @@ public class BananaSmokeTest {
                     instrumentation.runOnMainSync(() -> {
                         BananaConfig.set(0, Option.EQUALIZER_ENABLED, true);
                         BananaConfig.set(0, Option.VOICE_CHANGER_ENABLED, true);
+                        // Construct the preview while glass is really enabled. Otherwise it
+                        // captures the static fallback and gives a misleading flat screenshot.
+                        BananaConfig.set(0, Option.GLASS_BUBBLES, true);
+                        LiteMode.setAllFlags(originalLiteModeFlags | LiteMode.FLAG_LIQUID_GLASS);
+                        org.telegram.utils.glass.GlassEngine.getCurrentGlassSettings();
+                        assertTrue("Liquid Glass must be enabled for its preview", LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS));
                     });
                     tapRow(instrumentation, screen[0], 1003);
                     BananaExtrasValuesActivity[] valuesScreen = new BananaExtrasValuesActivity[1];
@@ -457,6 +466,11 @@ public class BananaSmokeTest {
                     await(instrumentation, () -> valuesScreen[0].getVisibleDialog() == null,
                             "Glass highlights chooser must dismiss without changing the selected mode");
                     checkGlassComposerPreview(instrumentation, activity, valuesScreen[0], language + "-" + theme);
+                    instrumentation.runOnMainSync(() -> {
+                        BananaConfig.set(0, Option.GLASS_BUBBLES, originalGlassBubbles);
+                        LiteMode.setAllFlags(originalLiteModeFlags);
+                        org.telegram.utils.glass.GlassEngine.getCurrentGlassSettings();
+                    });
                     tapRow(instrumentation, valuesScreen[0], 30);
                     waitDialog(instrumentation, valuesScreen[0], null);
                     capture(instrumentation, language + "-" + theme + "-equalizer-band-dialog");
@@ -479,6 +493,9 @@ public class BananaSmokeTest {
             }
         } finally {
             instrumentation.runOnMainSync(() -> {
+                BananaConfig.set(0, Option.GLASS_BUBBLES, originalGlassBubbles);
+                LiteMode.setAllFlags(originalLiteModeFlags);
+                org.telegram.utils.glass.GlassEngine.getCurrentGlassSettings();
                 for (Option option : Option.values()) {
                     BananaConfig.set(0, option, false);
                     BananaConfig.set(1, option, false);
