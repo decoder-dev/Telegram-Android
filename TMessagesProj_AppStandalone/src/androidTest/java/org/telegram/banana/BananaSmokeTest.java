@@ -827,7 +827,9 @@ public class BananaSmokeTest {
                 org.telegram.ui.Cells.ThemesHorizontalListCell carousel = screen.getThemesCell();
                 assertNotNull("The theme preview carousel must be on the Extras hub", carousel);
                 assertEquals("Only the four bundled themes may be offered", 4, carousel.getAdapter().getItemCount());
-                carousel.selectTheme(Theme.getTheme(name));
+                // Real taps dispatch through the two-argument overload with the tapped card as
+                // the reveal origin. Exercise that same path so the persisted palette is covered.
+                carousel.selectTheme(Theme.getTheme(name), null);
             });
             await(instrumentation, () -> name.equals(Theme.getActiveTheme().name)
                     && screen.getSimpleActionBar().getTitleTextView().getTextColor() == screen.getThemedColor(Theme.key_windowBackgroundWhiteBlackText)

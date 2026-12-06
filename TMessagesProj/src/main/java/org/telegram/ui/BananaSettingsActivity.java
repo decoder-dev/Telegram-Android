@@ -136,14 +136,15 @@ public final class BananaSettingsActivity extends BananaSettingsFragment {
             }
             themesCell = new ThemesHorizontalListCell(getParentActivity(), this, ThemeActivity.THEME_TYPE_BASIC, themes, new ArrayList<>()) {
                 @Override
-                public void selectTheme(Theme.ThemeInfo themeInfo) {
+                // Card taps dispatch through this overload, not selectTheme(ThemeInfo).
+                public void selectTheme(Theme.ThemeInfo themeInfo, View from) {
                     BananaTheme.Palette palette = BananaTheme.paletteOf(themeInfo);
                     if (palette == null) return;
                     if (themeInfo.isDark()) {
                         // As BananaTheme.applyThemeInfo: keep the night slot on the chosen dark theme.
                         Theme.setCurrentNightTheme(themeInfo);
                     }
-                    super.selectTheme(themeInfo);
+                    super.selectTheme(themeInfo, from);
                     BananaConfig.setThemePalette(currentAccount, palette.ordinal());
                 }
 
