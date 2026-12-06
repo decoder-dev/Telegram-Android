@@ -221,12 +221,37 @@ def suite_passed(result, failed):
     return not failed and count is not None and int(count.group(1)) >= 80 and 'FAILURES!!!' not in result
 
 
+logcat_stream_path = args.output_dir / 'logcat-stream.log'
+logcat_stream_file = logcat_stream_path.open('w')
+logcat_stream = subprocess.Popen(
+    [adb, '-s', args.serial, 'logcat', '-v', 'threadtime', '*:W'],
+    cwd=root, stdout=logcat_stream_file, stderr=subprocess.STDOUT,
+)
+
+
+def stop_logcat_stream():
+    if logcat_stream.poll() is None:
+        logcat_stream.terminate()
+        try:
+            logcat_stream.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            logcat_stream.kill()
+            logcat_stream.wait(timeout=10)
+    logcat_stream_file.close()
+
+
 output, instrumentation_failed = run_suite()
 if not suite_passed(output, instrumentation_failed):
     # Swiftshader emulators occasionally miss a synthesized tap or a viewer close. Keep the first
     # attempt's evidence, reset the app to the fresh unsigned state and run the suite once more.
     (args.output_dir / 'instrumentation-attempt1.log').write_text(output)
-    (args.output_dir / 'logcat-attempt1.log').write_text(run('logcat', '-d', '-t', '4000', '-v', 'threadtime'))
+    try:
+        first_attempt_logcat = run('logcat', '-d', '-t', '4000', '-v', 'threadtime', timeout=15)
+    except (SystemExit, subprocess.TimeoutExpired) as error:
+        first_attempt_logcat = f'Unable to query live logcat: {error}\n'
+    if logcat_stream_path.exists():
+        first_attempt_logcat += '\n--- Captured warnings and errors ---\n' + logcat_stream_path.read_text(errors='replace')[-500000:]
+    (args.output_dir / 'logcat-attempt1.log').write_text(first_attempt_logcat)
     print('Android smoke suite failed on the first attempt; retrying once from a cleared app state')
     wait_for_system()
     hide_system_error_dialogs()
@@ -259,7 +284,13 @@ if not suite_passed(output, instrumentation_failed):
 # Android's instrumentation runner may terminate its own process and return a short
 # "Process crashed" result without forwarding the Java exception to stdout. Preserve
 # recent system logs before attempting screenshot collection so CI failures are diagnosable.
-logcat = run('logcat', '-d', '-t', '4000', '-v', 'threadtime')
+try:
+    logcat = run('logcat', '-d', '-t', '4000', '-v', 'threadtime', timeout=15)
+except (SystemExit, subprocess.TimeoutExpired) as error:
+    logcat = f'Unable to query final logcat: {error}\n'
+stop_logcat_stream()
+if logcat_stream_path.exists():
+    logcat += '\n--- Captured warnings and errors ---\n' + logcat_stream_path.read_text(errors='replace')[-500000:]
 (args.output_dir / 'logcat.log').write_text(logcat)
 # Preserve visual diagnostics even when another test in the same run fails.
 pulled, pull_log = pull_screens()

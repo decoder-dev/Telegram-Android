@@ -302,6 +302,10 @@ public class BananaSmokeTest {
         try {
             for (String language : new String[]{"en", "ru"}) {
                 for (String theme : new String[]{"Classic White", "Banana Cream", "Banana Graphite", "Classic Black"}) {
+                    // One light-palette sample exercises the real GPU shader. Recreating the
+                    // full blur stack in all eight locale/theme combinations needlessly retains
+                    // render nodes on older and software-rendered API emulators.
+                    final boolean exerciseLiquidGlass = "en".equals(language) && "Banana Cream".equals(theme);
                     BananaSettingsActivity[] screen = new BananaSettingsActivity[1];
                     instrumentation.runOnMainSync(() -> {
                         BananaConfig.setGhostMode(0, false);
@@ -437,7 +441,7 @@ public class BananaSmokeTest {
                                 !activity.getActionBarLayout().isTransitionAnimationInProgress(),
                                 "Extras category must return to the hub");
                     }
-                    instrumentation.runOnMainSync(() -> {
+                    if (exerciseLiquidGlass) instrumentation.runOnMainSync(() -> {
                         BananaConfig.set(0, Option.EQUALIZER_ENABLED, true);
                         BananaConfig.set(0, Option.VOICE_CHANGER_ENABLED, true);
                         // Construct the preview while glass is really enabled. Otherwise it
@@ -467,7 +471,7 @@ public class BananaSmokeTest {
                     await(instrumentation, () -> valuesScreen[0].getVisibleDialog() == null,
                             "Glass highlights chooser must dismiss without changing the selected mode");
                     checkGlassComposerPreview(instrumentation, activity, valuesScreen[0], language + "-" + theme);
-                    instrumentation.runOnMainSync(() -> {
+                    if (exerciseLiquidGlass) instrumentation.runOnMainSync(() -> {
                         BananaConfig.set(0, Option.GLASS_BUBBLES, originalGlassBubbles);
                         LiteMode.setAllFlags(originalLiteModeFlags);
                         org.telegram.utils.glass.GlassEngine.getCurrentGlassSettings();

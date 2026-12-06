@@ -30,6 +30,8 @@ import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
+import org.telegram.ui.Components.blur3.RenderNodeWithHash;
+import org.telegram.ui.Components.blur3.capture.IBlur3Hash;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProvider;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.ui.Components.chat.ChatInputViewsContainer;
@@ -54,8 +56,12 @@ public final class BananaGlassPreviewView extends FrameLayout {
     private Drawable backgroundDrawable;
     private BackgroundGradientDrawable.Disposable backgroundGradientDisposable;
     private GlassSourceWrapped glassWallpaperSource;
+    private GlassSourceRenderNode glassWallpaperRenderNode;
     private WallpaperBitmapProvider glassWallpaperProvider;
     private GlassSourceColor glassFallbackSource;
+    private long glassWallpaperGeneration = Long.MIN_VALUE;
+    private int glassWallpaperWidth = -1;
+    private int glassWallpaperHeight = -1;
 
     public BananaGlassPreviewView(Context context, BaseFragment fragment, int account, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -216,6 +222,23 @@ public final class BananaGlassPreviewView extends FrameLayout {
             wallpaper.setSource(glassFallbackSource);
             GlassSourceRenderNode source = new GlassSourceRenderNode(wallpaper);
             source.setUnderSource(wallpaper);
+            if (LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR)) {
+                source.setBlur(dp(7));
+            }
+            source.setupRenderer(new RenderNodeWithHash.Renderer() {
+                @Override
+                public void renderNodeUpdateDisplayList(Canvas canvas) {
+                    wallpaper.draw(canvas, 0, 0, getMeasuredWidth(), getMeasuredHeight());
+                }
+
+                @Override
+                public void renderNodeCalculateHash(IBlur3Hash hash) {
+                    hash.add(wallpaper.getGenerationId());
+                    hash.add(getMeasuredWidth());
+                    hash.add(getMeasuredHeight());
+                }
+            });
+            glassWallpaperRenderNode = source;
             BlurredBackgroundDrawableViewFactory factory = new BlurredBackgroundDrawableViewFactory(source);
             factory.setLiquidGlassEffectAllowed(LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS));
             factory.setSourceRootView(new ViewPositionWatcher(this), this);
@@ -301,7 +324,27 @@ public final class BananaGlassPreviewView extends FrameLayout {
             drawable.setAlpha(255);
             StoryEntry.drawBackgroundDrawable(canvas, drawable, getWidth(), getHeight());
         }
+        updateGlassWallpaperDisplayList();
         super.onDraw(canvas);
+    }
+
+    private void updateGlassWallpaperDisplayList() {
+        if (glassWallpaperRenderNode == null || glassWallpaperSource == null) return;
+        final int width = getMeasuredWidth();
+        final int height = getMeasuredHeight();
+        if (width <= 0 || height <= 0) return;
+        final long generation = glassWallpaperSource.getGenerationId();
+        if (!glassWallpaperRenderNode.needUpdateDisplayList(width, height)
+                && generation == glassWallpaperGeneration
+                && width == glassWallpaperWidth && height == glassWallpaperHeight) {
+            return;
+        }
+        glassWallpaperRenderNode.setSize(width, height);
+        glassWallpaperRenderNode.invalidateRenderer();
+        glassWallpaperRenderNode.updateDisplayListIfNeeded();
+        glassWallpaperGeneration = generation;
+        glassWallpaperWidth = width;
+        glassWallpaperHeight = height;
     }
 
     private void disposeGradient() {
