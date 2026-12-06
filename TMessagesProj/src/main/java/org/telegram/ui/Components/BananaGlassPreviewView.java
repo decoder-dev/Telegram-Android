@@ -34,6 +34,7 @@ import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorPro
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.ui.Components.chat.ChatInputViewsContainer;
 import org.telegram.ui.Components.chat.ViewPositionWatcher;
+import org.telegram.ui.Components.chat.WallpaperBitmapProvider;
 import org.telegram.ui.Components.inset.WindowInsetsStateHolder;
 import org.telegram.ui.Stories.recorder.StoryEntry;
 import org.telegram.utils.glass.source.GlassSourceColor;
@@ -52,6 +53,9 @@ public final class BananaGlassPreviewView extends FrameLayout {
 
     private Drawable backgroundDrawable;
     private BackgroundGradientDrawable.Disposable backgroundGradientDisposable;
+    private GlassSourceWrapped glassWallpaperSource;
+    private WallpaperBitmapProvider glassWallpaperProvider;
+    private GlassSourceColor glassFallbackSource;
 
     public BananaGlassPreviewView(Context context, BaseFragment fragment, int account, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -205,6 +209,11 @@ public final class BananaGlassPreviewView extends FrameLayout {
     private BlurredBackgroundDrawableViewFactory createFactory(Theme.ResourcesProvider resourcesProvider) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             GlassSourceWrapped wallpaper = new GlassSourceWrapped();
+            glassWallpaperSource = wallpaper;
+            glassWallpaperProvider = new WallpaperBitmapProvider();
+            glassFallbackSource = new GlassSourceColor();
+            glassFallbackSource.setColor(Theme.getColor(Theme.key_chat_wallpaper, resourcesProvider));
+            wallpaper.setSource(glassFallbackSource);
             GlassSourceRenderNode source = new GlassSourceRenderNode(wallpaper);
             source.setUnderSource(wallpaper);
             BlurredBackgroundDrawableViewFactory factory = new BlurredBackgroundDrawableViewFactory(source);
@@ -262,6 +271,10 @@ public final class BananaGlassPreviewView extends FrameLayout {
         if (drawable != backgroundDrawable) {
             disposeGradient();
             backgroundDrawable = drawable;
+            updateGlassWallpaperSource(drawable);
+        } else if (drawable == null) {
+            // A palette change can change the fallback colour without replacing the drawable.
+            updateGlassWallpaperSource(null);
         }
         if (drawable == null) {
             canvas.drawColor(Theme.getColor(Theme.key_chat_wallpaper));
@@ -295,6 +308,16 @@ public final class BananaGlassPreviewView extends FrameLayout {
         if (backgroundGradientDisposable != null) {
             backgroundGradientDisposable.dispose();
             backgroundGradientDisposable = null;
+        }
+    }
+
+    private void updateGlassWallpaperSource(Drawable drawable) {
+        if (glassWallpaperSource == null) return;
+        if (drawable == null) {
+            glassFallbackSource.setColor(Theme.getColor(Theme.key_chat_wallpaper));
+            glassWallpaperSource.setSource(glassFallbackSource);
+        } else {
+            glassWallpaperSource.setSource(glassWallpaperProvider.updateSourceFromBackgroundViewDrawable(drawable));
         }
     }
 

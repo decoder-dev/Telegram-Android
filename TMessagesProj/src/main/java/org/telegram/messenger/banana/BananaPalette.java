@@ -39,20 +39,20 @@ public final class BananaPalette {
     }
 
     public static final BananaPalette CREAM = new BananaPalette(false,
-            0xFFF6F0E3, 0xFFFFFAF2, 0xFFFFFDF8, 0xFF3A3430, 0xFF6A655D,
-            0xFF8A5F1E, 0xFFFFFFFF, 0xFFE6DDCC, 0xFFFBF6EA,
-            0xFFFCF2DC, 0xFFF8EBCB, 0xFF3A3430, 0xFF85591A, 0xFF85591A,
-            0xFFF1E8D6, 0xFFF0E9DB,
+            0xFFF7F2E7, 0xFFFFFCF6, 0xFFFFFFFF, 0xFF302B26, 0xFF71685C,
+            0xFF8B590F, 0xFFFFFFFF, 0xFFE9DFC9, 0xFFFCF5E4,
+            0xFFF9E8BA, 0xFFF5DFA5, 0xFF302B26, 0xFF74541C, 0xFF83530B,
+            0xFFEFE5D1, 0xFFF4ECD8,
             // 3:1 against the surface and the background, the WCAG minimum for controls.
-            0xFF918A7E,
-            0xFFF4E7C9, 0xFFFCF6E8, 0xFFF0E2C2);
+            0xFF867E70,
+            0xFFF3D78A, 0xFFFCE9B2, 0xFFF1DDAB);
 
     public static final BananaPalette GRAPHITE = new BananaPalette(true,
-            0xFF1D1C1A, 0xFF272522, 0xFF312F2B, 0xFFEFEBE0, 0xFFB5B0A4,
-            0xFFEBD58F, 0xFF1B1A16, 0xFF3A3733, 0xFF2B2926,
-            0xFF5E5236, 0xFF4A4029, 0xFFEFEBE0, 0xFFD5CBBA, 0xFFEBD58F,
-            0xFF36332E, 0xFF302E2A, 0xFF77726A,
-            0xFF34312B, 0xFF2A2824, 0xFF1D1C1A);
+            0xFF191B20, 0xFF24272D, 0xFF2D3037, 0xFFF3F0E8, 0xFFB8B6AF,
+            0xFFF2D16D, 0xFF25231E, 0xFF41444B, 0xFF2A2D33,
+            0xFF51421F, 0xFF47391C, 0xFFF8F1DD, 0xFFE0D0A4, 0xFFF2D16D,
+            0xFF34363B, 0xFF2D3036, 0xFF858279,
+            0xFF3A3629, 0xFF272A30, 0xFF191B20);
 
     /** WCAG 2 contrast ratio of two opaque colours. */
     public static double contrast(int a, int b) {

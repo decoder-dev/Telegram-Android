@@ -119,8 +119,8 @@ jobs:
         run: |
           apk="$(python3 -c 'from pathlib import Path; root=Path("TMessagesProj_AppStandalone/build"); files=list((root/"outputs/apk").rglob("app.apk")) or list((root/"intermediates/apk").rglob("app.apk")); assert len(files)==1, "Expected one release APK"; print(files[0])')"
           test -s "$apk"
-          # rc.1's in-app updater accepts APKs up to 300 MiB.
-          test "$(stat -c %s "$apk")" -le 314572800
+          # Keep this in sync with UpdaterUtils.findApkAsset's 512 MiB asset limit.
+          test "$(stat -c %s "$apk")" -le 536870912
           version="$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)"
           base_code="$(sed -n 's/^APP_VERSION_CODE=//p' gradle.properties)"
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
