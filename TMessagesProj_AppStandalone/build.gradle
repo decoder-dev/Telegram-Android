@@ -3,6 +3,8 @@ apply plugin: 'org.telegram.build-app-plugin'
 
 repositories {
     google()
+    // Use Maven Central's alternate endpoint when shared CI runners are rate-limited.
+    maven { url 'https://repo1.maven.org/maven2/' }
     mavenCentral()
 }
 
