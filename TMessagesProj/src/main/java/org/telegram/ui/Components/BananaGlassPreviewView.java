@@ -39,6 +39,8 @@ import org.telegram.ui.Components.chat.ViewPositionWatcher;
 import org.telegram.ui.Components.chat.WallpaperBitmapProvider;
 import org.telegram.ui.Components.inset.WindowInsetsStateHolder;
 import org.telegram.ui.Stories.recorder.StoryEntry;
+import org.telegram.utils.glass.source.GlassSource;
+import org.telegram.utils.glass.source.GlassSourceBitmap;
 import org.telegram.utils.glass.source.GlassSourceColor;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.utils.glass.source.GlassSourceWrapped;
@@ -333,6 +335,10 @@ public final class BananaGlassPreviewView extends FrameLayout {
         final int width = getMeasuredWidth();
         final int height = getMeasuredHeight();
         if (width <= 0 || height <= 0) return;
+        GlassSource wallpaper = glassWallpaperSource.getSource();
+        if (wallpaper instanceof GlassSourceBitmap) {
+            ((GlassSourceBitmap) wallpaper).setParentSize(width, height, 0);
+        }
         final long generation = glassWallpaperSource.getGenerationId();
         if (!glassWallpaperRenderNode.needUpdateDisplayList(width, height)
                 && generation == glassWallpaperGeneration
