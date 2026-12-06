@@ -12627,6 +12627,8 @@
     <string name="BananaValuesAppearance">Appearance</string>
     <string name="BananaGlassHighlights">Glass highlights</string>
     <string name="BananaGlassHighlightsInfo">Uses the same highlight style for glass controls in every account.</string>
+    <string name="BananaGlassPreviewIncoming">Hi! How are you?</string>
+    <string name="BananaGlassPreviewOutgoing">Good, thanks!</string>
     <string name="BananaGlassComposer">Split message field</string>
     <string name="BananaGlassCenteredHeader">Centered chat header</string>
     <string name="BananaGlassTabSearch">Search button in tab bar</string>

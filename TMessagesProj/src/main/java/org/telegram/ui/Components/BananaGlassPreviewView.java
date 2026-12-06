@@ -5,6 +5,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -13,6 +14,7 @@ import android.os.Build;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.View;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
@@ -28,7 +30,9 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.MessageDrawable;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.blur3.BananaBubbleBackdrop;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.RenderNodeWithHash;
 import org.telegram.ui.Components.blur3.capture.IBlur3Hash;
@@ -53,7 +57,7 @@ import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
  */
 @SuppressLint("ViewConstructor")
 public final class BananaGlassPreviewView extends FrameLayout {
-    public static final int HEIGHT_DP = 150;
+    public static final int HEIGHT_DP = 200;
 
     private Drawable backgroundDrawable;
     private BackgroundGradientDrawable.Disposable backgroundGradientDisposable;
@@ -65,9 +69,12 @@ public final class BananaGlassPreviewView extends FrameLayout {
     private int glassWallpaperWidth = -1;
     private int glassWallpaperHeight = -1;
     private boolean disposed;
+    private PreviewMessagesView previewMessages;
+    private final int previewAccount;
 
     public BananaGlassPreviewView(Context context, BaseFragment fragment, int account, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        previewAccount = account;
         setWillNotDraw(false);
         setClipChildren(false);
 
@@ -88,6 +95,11 @@ public final class BananaGlassPreviewView extends FrameLayout {
         menu.addItem(0, centeredHeader ? android.R.color.transparent : R.drawable.ic_ab_other).setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
         actionBar.setupGlass(factory, colors);
         addView(actionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 70, Gravity.TOP, 0, 4, 0, 0));
+
+        // Show the same incoming/outgoing message shapes as a chat. Without sample messages,
+        // the glare controls had no visible target and the wallpaper lens was impossible to judge.
+        previewMessages = new PreviewMessagesView(context, resourcesProvider);
+        addView(previewMessages, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 46, Gravity.CENTER, 16, 0, 16, 0));
 
         ChatAvatarContainer avatar = new ChatAvatarContainer(context, fragment, false, resourcesProvider) {
             @Override
@@ -376,6 +388,10 @@ public final class BananaGlassPreviewView extends FrameLayout {
         if (disposed) return;
         disposed = true;
         disposeGradient();
+        if (previewMessages != null) {
+            previewMessages.dispose();
+            previewMessages = null;
+        }
         enterView.onDestroy();
         if (glassWallpaperSource != null) {
             glassWallpaperSource.setSource(null);
@@ -388,6 +404,100 @@ public final class BananaGlassPreviewView extends FrameLayout {
         glassWallpaperProvider = null;
         glassFallbackSource = null;
         backgroundDrawable = null;
+    }
+
+    /** Refresh both the wallpaper surface and its cached sample bubbles after a setting changes. */
+    public void invalidatePreview() {
+        if (previewMessages != null) previewMessages.invalidate();
+        invalidate();
+    }
+
+    private final class PreviewMessagesView extends View {
+        private final Theme.ResourcesProvider resourcesProvider;
+        private final MessageDrawable incoming = new MessageDrawable(MessageDrawable.TYPE_TEXT, false, false);
+        private final MessageDrawable outgoing = new MessageDrawable(MessageDrawable.TYPE_TEXT, true, false);
+        private final MessageDrawable.PathDrawParams incomingPath = new MessageDrawable.PathDrawParams();
+        private final MessageDrawable.PathDrawParams outgoingPath = new MessageDrawable.PathDrawParams();
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint timePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private BananaBubbleBackdrop bubbleBackdrop;
+        private boolean bubbleBackdropFailed;
+
+        PreviewMessagesView(Context context, Theme.ResourcesProvider resourcesProvider) {
+            super(context);
+            this.resourcesProvider = resourcesProvider;
+            setWillNotDraw(false);
+            incoming.setResourceProvider(resourcesProvider);
+            outgoing.setResourceProvider(resourcesProvider);
+            incoming.setDrawFullBubble(true);
+            outgoing.setDrawFullBubble(true);
+            textPaint.setTextSize(dp(10));
+            timePaint.setTextSize(dp(7));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            final int width = getMeasuredWidth();
+            final int height = getMeasuredHeight();
+            if (width <= 0 || height <= 0) return;
+
+            final int incomingWidth = Math.min(dp(132), width / 2);
+            final int outgoingWidth = Math.min(dp(146), width / 2);
+            final int bubbleHeight = dp(18);
+            final int incomingTop = dp(1);
+            final int outgoingTop = Math.max(incomingTop + bubbleHeight, height - bubbleHeight - dp(1));
+            final int incomingLeft = 0;
+            final int outgoingLeft = width - outgoingWidth;
+
+            incoming.setBounds(incomingLeft, incomingTop, incomingLeft + incomingWidth, incomingTop + bubbleHeight);
+            outgoing.setBounds(outgoingLeft, outgoingTop, outgoingLeft + outgoingWidth, outgoingTop + bubbleHeight);
+            final int backgroundWidth = BananaGlassPreviewView.this.getMeasuredWidth();
+            final int backgroundHeight = BananaGlassPreviewView.this.getMeasuredHeight();
+            incoming.setTop(getTop() + incomingTop, backgroundWidth, backgroundHeight, false, false);
+            outgoing.setTop(getTop() + outgoingTop, backgroundWidth, backgroundHeight, false, false);
+
+            drawBubble(canvas, incoming, incomingPath);
+            drawBubble(canvas, outgoing, outgoingPath);
+
+            textPaint.setColor(Theme.getColor(Theme.key_chat_messageTextIn, resourcesProvider));
+            canvas.drawText(LocaleController.getString(R.string.BananaGlassPreviewIncoming),
+                    incomingLeft + dp(13), incomingTop + bubbleHeight / 2f + (textPaint.getTextSize() - textPaint.descent() - textPaint.ascent()) / 2f,
+                    textPaint);
+            textPaint.setColor(Theme.getColor(Theme.key_chat_messageTextOut, resourcesProvider));
+            canvas.drawText(LocaleController.getString(R.string.BananaGlassPreviewOutgoing),
+                    outgoingLeft + dp(12), outgoingTop + bubbleHeight / 2f + (textPaint.getTextSize() - textPaint.descent() - textPaint.ascent()) / 2f,
+                    textPaint);
+            timePaint.setColor(Theme.getColor(Theme.key_chat_outTimeText, resourcesProvider));
+            final String time = "12:45";
+            canvas.drawText(time, outgoingLeft + outgoingWidth - dp(29),
+                    outgoingTop + bubbleHeight / 2f + (timePaint.getTextSize() - timePaint.descent() - timePaint.ascent()) / 2f,
+                    timePaint);
+        }
+
+        private void drawBubble(Canvas canvas, MessageDrawable shape, MessageDrawable.PathDrawParams path) {
+            if (!bubbleBackdropFailed && glassWallpaperSource != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && BananaConfig.get(previewAccount, BananaConfig.Option.GLASS_BUBBLES)
+                    && LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) && canvas.isHardwareAccelerated()) {
+                try {
+                    if (bubbleBackdrop == null) bubbleBackdrop = new BananaBubbleBackdrop();
+                    bubbleBackdrop.draw(canvas, this, BananaGlassPreviewView.this, glassWallpaperSource, shape, path);
+                } catch (RuntimeException unsupportedGpu) {
+                    bubbleBackdropFailed = true;
+                    if (bubbleBackdrop != null) bubbleBackdrop.release();
+                    bubbleBackdrop = null;
+                    org.telegram.messenger.FileLog.e(unsupportedGpu);
+                }
+            }
+            shape.drawCached(canvas, path);
+        }
+
+        void dispose() {
+            if (bubbleBackdrop != null) {
+                bubbleBackdrop.release();
+                bubbleBackdrop = null;
+            }
+        }
     }
 
     private void updateGlassWallpaperSource(Drawable drawable) {

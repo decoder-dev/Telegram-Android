@@ -396,7 +396,7 @@ public final class BananaExtrasValuesActivity extends BananaSettingsFragment {
                 .setItems(labels, (dialog, which) -> {
                     if (which < 0 || which >= modes.length) return;
                     BananaConfig.setGlassGlare(modes[which]);
-                    if (glassPreview != null) glassPreview.invalidate();
+                    if (glassPreview != null) glassPreview.invalidatePreview();
                     if (listView != null) listView.adapter.update(true);
                     if (getParentActivity() instanceof LaunchActivity) {
                         ((LaunchActivity) getParentActivity()).rebuildAllFragments(true);
@@ -471,6 +471,12 @@ public final class BananaExtrasValuesActivity extends BananaSettingsFragment {
                 .setItems(labels, (dialog, which) -> {
                     if (which >= 0 && which < codes.length) {
                         BananaConfig.setInt(currentAccount, value, codes[which]);
+                        if (glassPreview != null && (value == IntValue.GLASS_BUBBLE_TINT
+                                || value == IntValue.GLASS_BUBBLE_RIM_TOP
+                                || value == IntValue.GLASS_BUBBLE_RIM_SIDES
+                                || value == IntValue.GLASS_BUBBLE_RIM_BOTTOM)) {
+                            glassPreview.invalidatePreview();
+                        }
                         listView.adapter.update(true);
                     }
                 }).create());

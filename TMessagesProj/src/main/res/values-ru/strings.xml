@@ -838,6 +838,8 @@
     <string name="BananaValuesAppearance">Внешний вид</string>
     <string name="BananaGlassHighlights">Блики на стекле</string>
     <string name="BananaGlassHighlightsInfo">Один стиль бликов для стеклянных элементов во всех аккаунтах.</string>
+    <string name="BananaGlassPreviewIncoming">Привет! Как дела?</string>
+    <string name="BananaGlassPreviewOutgoing">Спасибо, хорошо!</string>
     <string name="BananaGlassComposer">Раздельное поле ввода</string>
     <string name="BananaGlassCenteredHeader">Шапка чата по центру</string>
     <string name="BananaGlassTabSearch">Кнопка поиска в панели вкладок</string>
