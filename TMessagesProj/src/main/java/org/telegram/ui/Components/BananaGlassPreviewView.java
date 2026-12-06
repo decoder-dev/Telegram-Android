@@ -243,7 +243,10 @@ public final class BananaGlassPreviewView extends FrameLayout {
             });
             glassWallpaperRenderNode = source;
             BlurredBackgroundDrawableViewFactory factory = new BlurredBackgroundDrawableViewFactory(source);
-            factory.setLiquidGlassEffectAllowed(LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS));
+            // The preview can stay alive while the user enables/disables glass in settings.
+            // Allow this surface to render the effect and let GlassEngine's live settings decide
+            // whether it is active; snapshotting LiteMode here left an already-open preview flat.
+            factory.setLiquidGlassEffectAllowed(true);
             factory.setSourceRootView(new ViewPositionWatcher(this), this);
             return factory;
         }
