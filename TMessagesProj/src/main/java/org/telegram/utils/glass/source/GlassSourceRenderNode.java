@@ -55,6 +55,16 @@ public final class GlassSourceRenderNode implements GlassSource, BlurredBackgrou
         renderNodeWithHash.invalidate();
     }
 
+    /** Drops a short-lived owner's renderer closure and native display list. */
+    public void release() {
+        renderNodeWithHash = null;
+        renderNode.discardDisplayList();
+        renderNode.setRenderEffect(null);
+        underSource = null;
+        glassCaptureSourceCanvas = null;
+        scrollableNoiseSuppressor = null;
+    }
+
     public void setSize(int width, int height) {
         renderNode.setPosition(0, 0, width, height);
     }

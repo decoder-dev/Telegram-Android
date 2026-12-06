@@ -64,6 +64,7 @@ public final class BananaGlassPreviewView extends FrameLayout {
     private long glassWallpaperGeneration = Long.MIN_VALUE;
     private int glassWallpaperWidth = -1;
     private int glassWallpaperHeight = -1;
+    private boolean disposed;
 
     public BananaGlassPreviewView(Context context, BaseFragment fragment, int account, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -289,6 +290,7 @@ public final class BananaGlassPreviewView extends FrameLayout {
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
+        if (disposed) return;
         Drawable drawable = Theme.getCachedWallpaperNonBlocking();
         if (Theme.wallpaperLoadTask != null) {
             invalidate();
@@ -330,6 +332,12 @@ public final class BananaGlassPreviewView extends FrameLayout {
         super.onDraw(canvas);
     }
 
+    @Override
+    protected void dispatchDraw(@NonNull Canvas canvas) {
+        if (disposed) return;
+        super.dispatchDraw(canvas);
+    }
+
     private void updateGlassWallpaperDisplayList() {
         if (glassWallpaperRenderNode == null || glassWallpaperSource == null) return;
         final int width = getMeasuredWidth();
@@ -358,6 +366,25 @@ public final class BananaGlassPreviewView extends FrameLayout {
             backgroundGradientDisposable.dispose();
             backgroundGradientDisposable = null;
         }
+    }
+
+    /** Releases the chat composer and its wallpaper display list when this settings screen goes away. */
+    public void dispose() {
+        if (disposed) return;
+        disposed = true;
+        disposeGradient();
+        enterView.onDestroy();
+        if (glassWallpaperSource != null) {
+            glassWallpaperSource.setSource(null);
+        }
+        if (glassWallpaperRenderNode != null) {
+            glassWallpaperRenderNode.release();
+        }
+        glassWallpaperSource = null;
+        glassWallpaperRenderNode = null;
+        glassWallpaperProvider = null;
+        glassFallbackSource = null;
+        backgroundDrawable = null;
     }
 
     private void updateGlassWallpaperSource(Drawable drawable) {

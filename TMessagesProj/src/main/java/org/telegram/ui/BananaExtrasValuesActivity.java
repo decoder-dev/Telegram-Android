@@ -418,11 +418,24 @@ public final class BananaExtrasValuesActivity extends BananaSettingsFragment {
 
     private void toggleGlassChromeOption(Runnable toggle, boolean rebuildPreview) {
         toggle.run();
-        if (rebuildPreview) glassPreview = null;
+        if (rebuildPreview) releaseGlassPreview();
         if (listView != null) listView.adapter.update(true);
         if (getParentActivity() instanceof LaunchActivity) {
             ((LaunchActivity) getParentActivity()).rebuildAllFragments(true);
         }
+    }
+
+    private void releaseGlassPreview() {
+        if (glassPreview != null) {
+            glassPreview.dispose();
+            glassPreview = null;
+        }
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        releaseGlassPreview();
+        super.onFragmentDestroy();
     }
 
     private void pickRefreshRate() {
