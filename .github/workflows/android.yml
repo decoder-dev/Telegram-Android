@@ -96,7 +96,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
           script: python3 scripts/run-android-smoke.py --serial emulator-5554 --voice-probe --expected-api ${{ matrix.api }} --expected-page-size 4096
       - name: Save test logs and unsigned-client screenshots
         if: always()
