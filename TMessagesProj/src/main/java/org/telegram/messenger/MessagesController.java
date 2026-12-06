@@ -777,7 +777,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean isPremiumUser(TLRPC.User currentUser) {
-        return !premiumLocked && (currentUser.premium || currentUser.id == getUserConfig().getClientUserId() && org.telegram.messenger.banana.BananaHooks.localPremium(currentAccount));
+        return !config.premiumLocked.get() && (currentUser.premium || currentUser.id == getUserConfig().getClientUserId() && org.telegram.messenger.banana.BananaHooks.localPremium(currentAccount));
     }
 
     public boolean didPressTranscribeButtonEnough() {
@@ -1671,9 +1671,6 @@ public class MessagesController extends BaseController implements NotificationCe
         revokeTimePmLimit = mainPreferences.getInt("revokeTimePmLimit", 2147483647);
         canRevokePmInbox = mainPreferences.getBoolean("canRevokePmInbox", canRevokePmInbox);
         preloadFeaturedStickers = mainPreferences.getBoolean("preloadFeaturedStickers", false);
-        youtubePipType = mainPreferences.getString("youtubePipType", "disabled");
-        keepAliveService = mainPreferences.getBoolean("keepAliveService", false);
-        backgroundConnection = mainPreferences.getBoolean("backgroundConnection", false);
         promoDialogId = mainPreferences.getLong("proxy_dialog", 0);
         nextPromoInfoCheckTime = mainPreferences.getInt("nextPromoInfoCheckTime", 0);
         promoDialogType = mainPreferences.getInt("promo_dialog_type", 0);

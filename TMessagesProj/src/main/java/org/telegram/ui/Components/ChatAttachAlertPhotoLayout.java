@@ -4594,51 +4594,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.albumsDidLoad) {
-            if (adapter != null) {
-                if (shouldLoadAllMedia()) {
-                    galleryAlbumEntry = MediaController.allMediaAlbumEntry;
-                } else {
-                    galleryAlbumEntry = MediaController.allPhotosAlbumEntry;
-                }
-                if (selectedAlbumEntry == null || parentAlert != null && parentAlert.isStickerMode) {
-                    selectedAlbumEntry = galleryAlbumEntry;
-                } else if (shouldLoadAllMedia()) {
-                    for (int a = 0; a < MediaController.allMediaAlbums.size(); a++) {
-                        MediaController.AlbumEntry entry = MediaController.allMediaAlbums.get(a);
-                        if (entry.bucketId == selectedAlbumEntry.bucketId && entry.videoOnly == selectedAlbumEntry.videoOnly) {
-                            selectedAlbumEntry = entry;
-                            break;
-                        }
-                    }
-                }
-                loading = false;
-                if (progressView != null) {
-                    progressView.showTextView();
-                }
-                if (adapter != null) {
-                    adapter.notifyDataSetChanged();
-                }
-                if (cameraAttachAdapter != null) {
-                    cameraAttachAdapter.notifyDataSetChanged();
-                }
-                if (!selectedPhotosOrder.isEmpty() && galleryAlbumEntry != null) {
-                    for (int a = 0, N = selectedPhotosOrder.size(); a < N; a++) {
-                        Integer imageId = (Integer) selectedPhotosOrder.get(a);
-                        Object currentEntry = selectedPhotos.get(imageId);
-                        MediaController.PhotoEntry entry = galleryAlbumEntry.photosByIds.get(imageId);
-                        if (entry != null) {
-                            if (currentEntry instanceof MediaController.PhotoEntry) {
-                                MediaController.PhotoEntry photoEntry = (MediaController.PhotoEntry) currentEntry;
-                                entry.copyFrom(photoEntry);
-                            }
-                            selectedPhotos.put(imageId, entry);
-                        }
-                    }
-                }
-                updateAlbumsDropDown();
-            }
-        } else if (id == NotificationCenter.cameraInitied) {
+        if (id == NotificationCenter.cameraInitied) {
             checkCamera(false);
         }
     }

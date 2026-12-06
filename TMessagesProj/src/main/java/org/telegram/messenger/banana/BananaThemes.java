@@ -48,7 +48,7 @@ public final class BananaThemes {
         final boolean dark = p.dark;
         final int background = p.background, surface = p.surface, raised = p.raised, foreground = p.foreground;
         final int secondary = p.secondary, accent = p.accent, onAccent = p.onAccent, separator = p.separator;
-        final int outgoing = p.outgoing, pinned = p.pinned;
+        final int outgoing = p.outgoing, outgoingAccent = p.outgoingAccent, pinned = p.pinned;
         put(colors, Theme.key_windowBackgroundWhite, surface);
         put(colors, Theme.key_windowBackgroundGray, background);
         put(colors, Theme.key_windowBackgroundWhiteBlackText, foreground);
@@ -116,7 +116,6 @@ public final class BananaThemes {
         final int search = p.search;
         final int disabled = p.disabled;
         final int outgoingSecondary = p.outgoingSecondary;
-        final int outgoingAccent = p.outgoingAccent;
         final int selectionOverlay = (accent & 0x00FFFFFF) | 0x18000000;
         final int outgoingSelectionOverlay = (accent & 0x00FFFFFF) | (dark ? 0x0C000000 : 0x18000000);
         put(colors, Theme.key_chat_inBubbleSelectedOverlay, selectionOverlay);

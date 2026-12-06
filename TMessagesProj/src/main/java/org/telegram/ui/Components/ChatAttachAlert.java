@@ -4369,7 +4369,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
         buttonPressed = false;
         if (baseFragment instanceof ChatActivity) {
             ChatActivity chatActivity = (ChatActivity) baseFragment;
-            calcMandatoryInsets = chatActivity.isKeyboardVisible();
             if (commentTextView != null) {
                 commentTextView.setChatInfo(chatActivity.getCurrentChatInfo());
             }
@@ -8022,15 +8021,20 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
     private boolean allowDrawContent = true;
     public boolean sent = false;
 
-    // What the layout was last told here: the photo viewer calls this on every frame of its opening
-    // and closing, and telling the gallery its container moved each time redrew it for nothing.
+    // PhotoViewer's drawable calls this while animating its alpha. The gallery only needs a new
+    // camera position when the sheet/layout moved or the content became visible again.
     private AttachAlertLayout drawContentLayout;
-    private float drawContentPanTranslationY = Float.NaN;
+    private float drawContentX = Float.NaN;
+    private float drawContentY = Float.NaN;
 
     public void setAllowDrawContent(boolean value) {
-        if (allowDrawContent != value || drawContentLayout != currentAttachLayout || drawContentPanTranslationY != currentPanTranslationY) {
+        final View sheet = getSheetContainer();
+        final float x = sheet.getX() + currentAttachLayout.getX();
+        final float y = sheet.getY() + currentAttachLayout.getY();
+        if (allowDrawContent != value || drawContentLayout != currentAttachLayout || drawContentX != x || drawContentY != y) {
             drawContentLayout = currentAttachLayout;
-            drawContentPanTranslationY = currentPanTranslationY;
+            drawContentX = x;
+            drawContentY = y;
             currentAttachLayout.onContainerTranslationUpdated();
         }
         if (allowDrawContent != value) {

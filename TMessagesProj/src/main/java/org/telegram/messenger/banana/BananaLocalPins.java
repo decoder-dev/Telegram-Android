@@ -89,7 +89,7 @@ public final class BananaLocalPins {
             if (DialogObject.isEncryptedDialog(dialog.id) || local.contains(dialog.id)) continue;
             serverPinned++;
         }
-        int limit = UserConfig.getInstance(account).isPremium() ? controller.maxPinnedDialogsCountPremium : controller.maxPinnedDialogsCountDefault;
+        int limit = UserConfig.getInstance(account).isPremium() ? controller.config.maxPinnedDialogsCountPremium.get() : controller.config.maxPinnedDialogsCountDefault.get();
         boolean overLimit = shouldPinLocally(serverPinned, limit);
         if (overLimit && !local.contains(dialogId)) {
             local.add(0, dialogId);

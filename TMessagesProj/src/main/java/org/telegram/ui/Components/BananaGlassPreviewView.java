@@ -39,6 +39,7 @@ import org.telegram.ui.Stories.recorder.StoryEntry;
 import org.telegram.utils.glass.source.GlassSourceColor;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.utils.glass.source.GlassSourceWrapped;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 
 /**
  * A chat header and message field in liquid glass over the current wallpaper, so the highlight style, the field
