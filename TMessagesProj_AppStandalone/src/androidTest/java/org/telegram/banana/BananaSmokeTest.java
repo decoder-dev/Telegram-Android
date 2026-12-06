@@ -443,8 +443,9 @@ public class BananaSmokeTest {
                         // Construct the preview while glass is really enabled. Otherwise it
                         // captures the static fallback and gives a misleading flat screenshot.
                         BananaConfig.set(0, Option.GLASS_BUBBLES, true);
-                        LiteMode.setAllFlags(originalLiteModeFlags | LiteMode.FLAG_LIQUID_GLASS);
+                        LiteMode.setAllFlags(originalLiteModeFlags | LiteMode.FLAG_CHAT_BLUR | LiteMode.FLAG_LIQUID_GLASS);
                         org.telegram.utils.glass.GlassEngine.getCurrentGlassSettings();
+                        assertTrue("Glass preview must have a captured backdrop", LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR));
                         assertTrue("Liquid Glass must be enabled for its preview", LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS));
                     });
                     tapRow(instrumentation, screen[0], 1003);
