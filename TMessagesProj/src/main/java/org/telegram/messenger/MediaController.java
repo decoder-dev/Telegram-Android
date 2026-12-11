@@ -648,6 +648,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
         private static DispatchQueue livePhotoQueue;
         private static DispatchQueue livePhotoUrgentQueue;
+        private static final LivePhotoCache livePhotoCache = new LivePhotoCache();
 
         @Override
         public boolean isLivePhoto() {
@@ -736,24 +737,53 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             }
         }
 
+        private void applyLivePhoto(boolean live, long offset, long timestampUs) {
+            if (!live) {
+                return;
+            }
+            isVideo = true;
+            isLivePhoto = true;
+            livePhotoVideoOffset = offset;
+            livePhotoTimestampUs = timestampUs;
+        }
+
         private void parseXmp() {
             final long start = System.currentTimeMillis();
+            final File file = new File(path);
+            final long length = file.length();
+            final long modified = file.lastModified();
+            final LivePhotoCache.Entry cached = livePhotoCache.get(path, length, modified);
+            if (cached != null) {
+                applyLivePhoto(cached.live, cached.videoOffset, cached.timestampUs);
+                return;
+            }
+            boolean live = false;
+            long offset = 0;
+            long timestampUs = 0;
             HeifMotionPhoto heif = null;
             try {
-                heif = HeifMotionPhoto.parse(new File(path));
+                heif = HeifMotionPhoto.parse(file);
             } catch (Exception e) {
                 FileLog.e(e);
             }
             if (heif != null) {
                 if (heif.isMotionPhoto()) {
-                    isVideo = true;
-                    isLivePhoto = true;
-                    livePhotoVideoOffset = heif.videoOffset;
-                    livePhotoTimestampUs = heif.timestampUs;
+                    live = true;
+                    offset = heif.videoOffset;
+                    timestampUs = heif.timestampUs;
                 }
             } else try {
-                final ExifInterface ei = new ExifInterface(new File(path));
-                final String xmp = ei.getAttribute(ExifInterface.TAG_XMP);
+                String xmp = null;
+                // ExifInterface walks the file until it finds XMP. A large photo, or a non-JPEG
+                // the gallery handed us, used to stall the single live-photo queue for seconds.
+                if (MotionPhotoProbe.looksLikeJpeg(file)) {
+                    if (length > MotionPhotoProbe.FULL_EXIF_MAX_BYTES) {
+                        xmp = MotionPhotoProbe.readJpegXmp(file, MotionPhotoProbe.BOUNDED_SCAN_BYTES);
+                    } else {
+                        final ExifInterface ei = new ExifInterface(file);
+                        xmp = ei.getAttribute(ExifInterface.TAG_XMP);
+                    }
+                }
                 if (xmp != null) {
                     final MotionPhotoDescription motionPhoto = XmpMotionPhotoDescriptionParser.parse(xmp);
                     if (motionPhoto != null) {
@@ -766,26 +796,19 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                 video = item;
                             }
                         }
-                        if (photo != null && video != null && video.length > 0) {
-                            try {
-                                final File wholeFile = new File(path);
-                                final long videoStart = wholeFile.length() - video.length;
-
-                                isVideo = true;
-                                isLivePhoto = true;
-
-                                livePhotoVideoOffset = videoStart;
-                                livePhotoTimestampUs = motionPhoto.photoPresentationTimestampUs;
-                            } catch (Exception e) {
-                                FileLog.e(e);
-                            }
+                        if (photo != null && video != null && video.length > 0 && video.length < length) {
+                            live = true;
+                            offset = length - video.length;
+                            timestampUs = motionPhoto.photoPresentationTimestampUs;
                         }
                     }
                 }
             } catch (Exception e) {
                 FileLog.e(e);
-                isLivePhoto = false;
+                live = false;
             }
+            applyLivePhoto(live, offset, timestampUs);
+            livePhotoCache.put(path, new LivePhotoCache.Entry(length, modified, live, offset, timestampUs));
             FileLog.d("parsed isLivePhoto()="+isLivePhoto+" in " + (System.currentTimeMillis() - start) + "ms");
         }
 

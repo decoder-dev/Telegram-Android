@@ -1639,6 +1639,13 @@ void ConnectionsManager::processServerResponse(TLObject *message, int64_t messag
                 if (LOGS_ENABLED) DEBUG_E("connection(%p, account%u, dc%u) rpc_result for request %d sent to dc%u, ignored", connection, instanceNum, datacenter->getDatacenterId(), request->requestToken, request->sentDatacenterId);
                 break;
             }
+            if (!hasResult) {
+                // The body was not a native type and the Java deserializer did not take it either.
+                // Leave the request pending so it can be resent; completing it here would surface
+                // a fake transport error for a response we simply could not parse.
+                if (LOGS_ENABLED) DEBUG_D("rpc_result for req 0x%" PRIx64 " had no parsed body", resultMid);
+                break;
+            }
             if (error != nullptr && error->error_code == 303) {
                 uint32_t migrateToDatacenterId = parseMigrateError(error->error_message);
                 if (migrateToDatacenterId != DEFAULT_DATACENTER_ID && acceptsMigrateError(datacenter->getDatacenterId(), migrateToDatacenterId)) {

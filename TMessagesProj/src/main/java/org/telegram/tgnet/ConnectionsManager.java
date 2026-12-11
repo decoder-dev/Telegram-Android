@@ -951,6 +951,14 @@ public class ConnectionsManager extends BaseController {
             buff.setDataSourceType(TLDataSourceType.NETWORK);
             buff.reused = true;
             int constructor = buff.readInt32(true);
+            if (ServiceMessageConstructors.isServiceConstructor(constructor)) {
+                // rpc_result and the other service constructors are not Updates. Deserializing
+                // them throws, the catch logs it again, and the response is dropped.
+                if (BuildVars.LOGS_ENABLED) {
+                    FileLog.d(String.format(java.util.Locale.US, "java received mtproto service constructor 0x%x", constructor));
+                }
+                return;
+            }
             final TLRPC.Updates message = TLRPC.Updates.TLdeserialize(buff, constructor, true);
             FileLog.dumpUnparsedMessage(message, messageId, currentAccount);
             if (message != null) {
@@ -1653,16 +1661,13 @@ private static class DnsTxtLoadTask extends AsyncTask<Void, Void, NativeByteBuff
         protected NativeByteBuffer doInBackground(Void... voids) {
             ByteArrayOutputStream outbuf = null;
             InputStream httpConnectionStream = null;
-            for (int i = 0; i < 3; i++) {
+            // www.google.com with a dns.google.com Host header answers 404. Same endpoint as
+            // ResolveHostByNameTask, then the host that still serves the JSON API directly.
+            String[] endpoints = new String[]{"https://dns.google/resolve?name=", "https://dns.google.com/resolve?name="};
+            for (int i = 0; i < endpoints.length; i++) {
+                httpConnectionStream = null;
+                outbuf = null;
                 try {
-                    String googleDomain;
-                    if (i == 0) {
-                        googleDomain = "www.google.com";
-                    } else if (i == 1) {
-                        googleDomain = "www.google.ru";
-                    } else {
-                        googleDomain = "google.com";
-                    }
                     String domain = native_isTestBackend(currentAccount) != 0 ? "tapv3.stel.com" : AccountInstance.getInstance(currentAccount).getMessagesController().dcDomainName;
                     int len = Utilities.random.nextInt(116) + 13;
                     final String characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -1671,10 +1676,10 @@ private static class DnsTxtLoadTask extends AsyncTask<Void, Void, NativeByteBuff
                     for (int a = 0; a < len; a++) {
                         padding.append(characters.charAt(Utilities.random.nextInt(characters.length())));
                     }
-                    URL downloadUrl = new URL("https://" + googleDomain + "/resolve?name=" + domain + "&type=ANY&random_padding=" + padding);
+                    URL downloadUrl = new URL(endpoints[i] + domain + "&type=ANY&random_padding=" + padding);
                     URLConnection httpConnection = downloadUrl.openConnection();
                     httpConnection.addRequestProperty("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 10_0 like Mac OS X) AppleWebKit/602.1.38 (KHTML, like Gecko) Version/10.0 Mobile/14A5297c Safari/602.1");
-                    httpConnection.addRequestProperty("Host", "dns.google.com");
+                    httpConnection.addRequestProperty("Accept", "application/dns-json");
                     httpConnection.setConnectTimeout(5000);
                     httpConnection.setReadTimeout(5000);
                     httpConnection.connect();
