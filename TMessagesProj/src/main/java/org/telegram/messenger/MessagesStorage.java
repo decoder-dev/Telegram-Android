@@ -255,6 +255,38 @@ public class MessagesStorage extends BaseController {
         return storageQueue;
     }
 
+    /** The messages database is one connection. Callers off this thread must not touch it. */
+    private boolean isStorageQueue() {
+        return Thread.currentThread() == storageQueue;
+    }
+
+    /**
+     * Runs {@code runnable} on the storage thread and waits. A caller that is already that thread
+     * runs inline; posting and waiting there would deadlock the single queue.
+     */
+    private void runOnStorageQueueSync(Runnable runnable) {
+        if (isStorageQueue()) {
+            runnable.run();
+            return;
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        boolean posted = storageQueue.postRunnable(() -> {
+            try {
+                runnable.run();
+            } finally {
+                latch.countDown();
+            }
+        });
+        if (!posted) {
+            return;
+        }
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     @UiThread
     public void bindTaskToGuid(Runnable task, int guid) {
         ArrayList<Runnable> arrayList = tasks.get(guid);
@@ -11919,6 +11951,22 @@ public class MessagesStorage extends BaseController {
     }
 
     public void getUsersInternal(ArrayList<Long> userIds, ArrayList<TLRPC.User> result, boolean putUnknown) throws Exception {
+        if (!isStorageQueue()) {
+            // ChatActivity merges deleted history on the UI thread. Using the connection there
+            // races the storage thread: queries stall for seconds and the native layer can crash.
+            Exception[] error = new Exception[1];
+            runOnStorageQueueSync(() -> {
+                try {
+                    getUsersInternal(userIds, result, putUnknown);
+                } catch (Exception e) {
+                    error[0] = e;
+                }
+            });
+            if (error[0] != null) {
+                throw error[0];
+            }
+            return;
+        }
         if (userIds == null || userIds.isEmpty() || result == null) {
             return;
         }
@@ -11960,6 +12008,20 @@ public class MessagesStorage extends BaseController {
     }
 
     public void getUsersInternal(HashSet<Long> userIds, ArrayList<TLRPC.User> result) throws Exception {
+        if (!isStorageQueue()) {
+            Exception[] error = new Exception[1];
+            runOnStorageQueueSync(() -> {
+                try {
+                    getUsersInternal(userIds, result);
+                } catch (Exception e) {
+                    error[0] = e;
+                }
+            });
+            if (error[0] != null) {
+                throw error[0];
+            }
+            return;
+        }
         if (userIds == null || userIds.isEmpty() || result == null) {
             return;
         }
@@ -12002,6 +12064,20 @@ public class MessagesStorage extends BaseController {
     }
 
     public void getChatsInternal(String chatsToLoad, ArrayList<TLRPC.Chat> result, boolean parseFullData) throws Exception {
+        if (!isStorageQueue()) {
+            Exception[] error = new Exception[1];
+            runOnStorageQueueSync(() -> {
+                try {
+                    getChatsInternal(chatsToLoad, result, parseFullData);
+                } catch (Exception e) {
+                    error[0] = e;
+                }
+            });
+            if (error[0] != null) {
+                throw error[0];
+            }
+            return;
+        }
         if (chatsToLoad == null || chatsToLoad.length() == 0 || result == null) {
             return;
         }
@@ -15486,6 +15562,11 @@ public class MessagesStorage extends BaseController {
     }
 
     public Pair<Integer, Integer> getMinAndMaxForDialog(long dialogId) {
+        if (!isStorageQueue()) {
+            AtomicReference<Pair<Integer, Integer>> out = new AtomicReference<>(new Pair<>(0, 0));
+            runOnStorageQueueSync(() -> out.set(getMinAndMaxForDialog(dialogId)));
+            return out.get();
+        }
         SQLiteCursor cursor = null;
         try {
             cursor = database.queryFinalized(String.format(Locale.US, "SELECT MIN(mid), MAX(mid) FROM messages_v2 WHERE uid = %d", dialogId));

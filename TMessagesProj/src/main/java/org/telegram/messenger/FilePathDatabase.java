@@ -12,7 +12,6 @@ import org.telegram.ui.Storage.CacheModel;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,13 +43,20 @@ public class FilePathDatabase {
 
     private static final class DirCacheEntry {
         final long lastModified;
+        final long scannedAt;
         final HashSet<String> entries;
+        final boolean tooLarge;
 
-        DirCacheEntry(long lastModified, HashSet<String> entries) {
+        DirCacheEntry(long lastModified, long scannedAt, HashSet<String> entries, boolean tooLarge) {
             this.lastModified = lastModified;
+            this.scannedAt = scannedAt;
             this.entries = entries;
+            this.tooLarge = tooLarge;
         }
     }
+
+    /** Don't re-walk a directory we already know is too big to list, even if a download touches its mtime. */
+    private static final long TOO_LARGE_TTL_MS = 30_000;
 
     private static final HashSet<String> EMPTY_DIR = new HashSet<>(0);
     private static final ConcurrentHashMap<String, DirCacheEntry> dirListingCache = new ConcurrentHashMap<>();
@@ -77,32 +83,45 @@ public class FilePathDatabase {
                 DirCacheEntry cached = dirListingCache.get(parentPath);
                 if (!validated.contains(parentPath)) {
                     validated.add(parentPath);
-                    long lastModified = parent.lastModified();
-                    if (cached == null || lastModified == 0 || cached.lastModified != lastModified) {
-                        String[] list = parent.list();
-                        if (list != null) {
-                            HashSet<String> entries = new HashSet<>(Math.max(16, (int) (list.length / 0.75f) + 1));
-                            Collections.addAll(entries, list);
-                            if (dirListingCache.size() > 32) {
-                                dirListingCache.clear();
+                    long now = System.currentTimeMillis();
+                    boolean freshTooLarge = cached != null && cached.tooLarge && now - cached.scannedAt < TOO_LARGE_TTL_MS;
+                    if (!freshTooLarge) {
+                        long lastModified = parent.lastModified();
+                        if (cached == null || cached.tooLarge || lastModified == 0 || cached.lastModified != lastModified) {
+                            DirListing listing = DirListing.scan(parent);
+                            if (listing.tooLarge) {
+                                cached = new DirCacheEntry(lastModified, now, null, true);
+                                rememberDir(parentPath, cached);
+                            } else if (!listing.unreadable && listing.names != null) {
+                                cached = new DirCacheEntry(lastModified, now, listing.names, false);
+                                rememberDir(parentPath, cached);
+                            } else if (lastModified == 0 && !parent.exists()) {
+                                cached = new DirCacheEntry(0, now, EMPTY_DIR, false);
+                                rememberDir(parentPath, cached);
+                            } else {
+                                dirListingCache.remove(parentPath);
+                                cached = null;
                             }
-                            cached = new DirCacheEntry(lastModified, entries);
-                            dirListingCache.put(parentPath, cached);
-                        } else if (lastModified == 0 && !parent.exists()) {
-                            cached = new DirCacheEntry(0, EMPTY_DIR);
-                            dirListingCache.put(parentPath, cached);
-                        } else {
-                            dirListingCache.remove(parentPath);
-                            cached = null;
                         }
                     }
                 }
-                if (cached != null && !cached.entries.contains(file.getName())) {
-                    return false;
+                // A complete listing answers both hits and misses. A directory that was too big
+                // falls through to a single stat instead of holding every name in memory.
+                if (cached != null && !cached.tooLarge && cached.entries != null) {
+                    return cached.entries.contains(file.getName());
                 }
             }
         }
         return file.exists();
+    }
+
+    private static void rememberDir(String parentPath, DirCacheEntry entry) {
+        // Replacing an entry we already have is fine. Wiping the whole map (the previous
+        // behaviour once it passed 32) forced every later batch to list those directories again.
+        if (dirListingCache.size() > 32 && !dirListingCache.containsKey(parentPath)) {
+            return;
+        }
+        dirListingCache.put(parentPath, entry);
     }
 
     public FilePathDatabase(int currentAccount) {

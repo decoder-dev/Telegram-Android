@@ -564,13 +564,29 @@ void TL_msgs_all_info::readParams(NativeByteBuffer *stream, int32_t instanceNum,
 
 void TL_rpc_result::readParamsEx(NativeByteBuffer *stream, uint32_t bytes, int32_t instanceNum, bool &error) {
     req_msg_id = stream->readInt64(&error);
+    if (error) {
+        return;
+    }
+    // constructor (4) + req_msg_id (8). A short body is corrupt, not an Updates packet.
+    if (bytes < 12 || stream->remaining() < bytes - 12) {
+        error = true;
+        return;
+    }
+    uint32_t innerBytes = bytes - 12;
     ConnectionsManager &connectionsManager = ConnectionsManager::getInstance(instanceNum);
-    TLObject *object = connectionsManager.TLdeserialize(connectionsManager.getRequestWithMessageId(req_msg_id), bytes - 12, stream);
+    TLObject *object = connectionsManager.TLdeserialize(connectionsManager.getRequestWithMessageId(req_msg_id), innerBytes, stream);
     if (object != nullptr) {
         result = std::unique_ptr<TLObject>(object);
-    } else {
-        error = true;
+        return;
     }
+    // TLdeserialize rewinds to the inner constructor when it cannot parse it. Failing the whole
+    // rpc_result rewinds further, to f35c6d01, and Java then tries to read that as Updates.
+    // Consume the body and leave result empty so the packet stays an rpc_result.
+    if (stream->remaining() < innerBytes) {
+        error = true;
+        return;
+    }
+    stream->skip(innerBytes);
 }
 
 void TL_new_session_created::readParams(NativeByteBuffer *stream, int32_t instanceNum, bool &error) {
