@@ -2,6 +2,22 @@
 
 Notable BananaGram Android changes. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [13.4.4-rc.26]
+
+### Verified
+
+- Retest candidate after policy tests, 230 JVM unit tests, and standalone R8 minify all passed locally. No functional change versus rc.25.
+
+## [13.4.4-rc.25]
+
+### Fixed
+
+- Resume/open-chat lag from whole-cache directory walks during media existence checks; directory listings are batched and cached.
+- UI-thread SQLite stalls when loading users/chats for history; storage work stays on the storage queue.
+- Repeated Live Photo / motion-photo XMP parsing when opening chats; probe results are cached.
+- Dropped `rpc_result` packets that Java treated as Updates when the inner body could not be deserialized.
+- Fallback DNS TXT lookup no longer hits the broken `www.google.com` Host-header path; it uses `dns.google` / `dns.google.com`.
+
 ## [13.4.4-rc.24]
 
 ### Telegram base
