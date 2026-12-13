@@ -15675,7 +15675,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private void drawBananaMessageBackground(Canvas canvas, MessageDrawable.PathDrawParams cache, Paint customPaint) {
-        if (customPaint == null && !drawForBlur && !mediaBackground && !isCompactMode() && delegate != null
+        if (customPaint == null && !mediaBackground && !isCompactMode() && delegate != null
                 && !bananaBubbleBackdropFailed && canvas.isHardwareAccelerated()
                 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && org.telegram.messenger.banana.BananaHooks.glassBubbles(currentAccount)

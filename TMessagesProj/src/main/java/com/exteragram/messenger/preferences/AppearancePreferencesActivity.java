@@ -36,6 +36,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.HeaderCell;
@@ -205,9 +206,7 @@ public class AppearancePreferencesActivity extends BasePreferencesActivity {
             parentLayout.rebuildAllFragmentViews(false, false);
         }  else if (position == forceBlurRow) {
             ExteraConfig.editor.putBoolean("forceBlur", ExteraConfig.forceBlur ^= true).apply();
-            if (!SharedConfig.chatBlurEnabled() && ExteraConfig.forceBlur || SharedConfig.chatBlurEnabled() && !ExteraConfig.forceBlur) {
-                SharedConfig.toggleChatBlur();
-            }
+            LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, ExteraConfig.forceBlur);
             ((TextCheckCell) view).setChecked(ExteraConfig.forceBlur);
         } else if (position == alternativeOpenAnimationRow) {
             ExteraConfig.editor.putBoolean("alternativeOpenAnimation", ExteraConfig.alternativeOpenAnimation ^= true).apply();
