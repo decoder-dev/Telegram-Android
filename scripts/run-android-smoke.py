@@ -54,9 +54,10 @@ def wait_for_system(timeout=180):
         except (SystemExit, subprocess.TimeoutExpired):
             booted = False
         if booted and service_ready('activity') and service_ready('package') and service_ready('mount'):
-            return
+            return True
         time.sleep(5)
-    print(f'System services were still not ready after {timeout} seconds; continuing anyway')
+    print(f'System services were still not ready after {timeout} seconds')
+    return False
 
 
 def hide_system_error_dialogs():
@@ -200,17 +201,21 @@ SUITE = ('org.telegram.banana.MediaConversionAndroidTest,org.telegram.banana.Vid
          'org.telegram.messenger.banana.HistoryEvictionTest')
 
 
-def run_suite():
+SETTINGS_TEST = 'org.telegram.banana.BananaSmokeTest#settingsRenderAndToggleIndependentlyForEachAccount'
+RUNNER = 'org.telegram.messenger.web.test/androidx.test.runner.AndroidJUnitRunner'
+
+
+def run_instrumentation(classes, *, excluded=None, variant=None):
+    command = ['shell', 'am', 'instrument', '-w', '-r', '-e', 'class', classes]
+    if excluded:
+        command.extend(['-e', 'notClass', excluded])
+    if variant is not None:
+        command.extend(['-e', 'banana_settings_variant', variant])
+    if args.no_screenshots:
+        command.extend(['-e', 'banana_capture_screenshots', 'false'])
+    command.append(RUNNER)
     try:
-        # EN/RU rendering in four themes plus native regressions takes 5–8 minutes on
-        # older images, and the glass scenarios pushed the full suite past eleven minutes
-        # on API 36. Individual UI waits remain bounded; cap the whole suite too.
-        command = ['shell', 'am', 'instrument', '-w', '-r', '-e', 'class', SUITE]
-        if args.no_screenshots:
-            command.extend(['-e', 'banana_capture_screenshots', 'false'])
-        command.append('org.telegram.messenger.web.test/androidx.test.runner.AndroidJUnitRunner')
-        result = run(*command, timeout=1200)
-        return result, False
+        return run(*command, timeout=1200), False
     except SystemExit as error:
         return str(error), True
     except subprocess.TimeoutExpired as error:
@@ -220,9 +225,46 @@ def run_suite():
         return result + f'\nInstrumentation timed out: {error}\n', True
 
 
-def suite_passed(result, failed):
+def suite_passed(result, failed, *, minimum=1):
     count = re.search(r'OK \((\d+) tests?\)', result)
-    return not failed and count is not None and int(count.group(1)) >= 80 and 'FAILURES!!!' not in result
+    return not failed and count is not None and int(count.group(1)) >= minimum and 'FAILURES!!!' not in result
+
+
+def record_host_memory(label):
+    meminfo = Path('/proc/meminfo')
+    if not meminfo.is_file():
+        return
+    with (args.output_dir / 'host-memory.log').open('a') as report:
+        print(label, file=report)
+        for line in meminfo.read_text().splitlines():
+            if line.startswith(('MemAvailable:', 'SwapFree:')):
+                print(line, file=report)
+        processes = subprocess.run(
+            ['ps', '-eo', 'pid,rss,comm', '--sort=-rss'], text=True, capture_output=True,
+        )
+        print('\n'.join(processes.stdout.splitlines()[:8]), file=report)
+
+
+def run_suite():
+    if device['api'] < 35:
+        result, failed = run_instrumentation(SUITE)
+        return result, not suite_passed(result, failed, minimum=101)
+
+    # Exercise the real shader first in a cold process, then release HWUI state between
+    # locale/palette cases. Retain every case's screenshots in the same output directory.
+    variants = ('en:1', 'en:0', 'en:2', 'en:3', 'ru:0', 'ru:1', 'ru:2', 'ru:3')
+    output = []
+    for variant in variants:
+        print(f'Running settings variant {variant}', flush=True)
+        record_host_memory(f'before settings {variant}')
+        result, failed = run_instrumentation(SETTINGS_TEST, variant=variant)
+        record_host_memory(f'after settings {variant}')
+        output.append(f'--- settings {variant} ---\n{result}')
+        if not suite_passed(result, failed):
+            return '\n'.join(output), True
+    result, failed = run_instrumentation(SUITE, excluded=SETTINGS_TEST)
+    output.append(f'--- remaining tests ---\n{result}')
+    return '\n'.join(output), not suite_passed(result, failed, minimum=100)
 
 
 logcat_stream_path = args.output_dir / 'logcat-stream.log'
@@ -245,7 +287,7 @@ def stop_logcat_stream():
 
 
 output, instrumentation_failed = run_suite()
-if not suite_passed(output, instrumentation_failed):
+if instrumentation_failed:
     # Swiftshader emulators occasionally miss a synthesized tap or a viewer close. Keep the first
     # attempt's evidence, reset the app to the fresh unsigned state and run the suite once more.
     (args.output_dir / 'instrumentation-attempt1.log').write_text(output)
@@ -256,6 +298,10 @@ if not suite_passed(output, instrumentation_failed):
     if logcat_stream_path.exists():
         first_attempt_logcat += '\n--- Captured warnings and errors ---\n' + logcat_stream_path.read_text(errors='replace')[-500000:]
     (args.output_dir / 'logcat-attempt1.log').write_text(first_attempt_logcat)
+    if not service_ready('activity') and not wait_for_system():
+        stop_logcat_stream()
+        (args.output_dir / 'instrumentation.log').write_text(output)
+        raise SystemExit('Emulator is unavailable after instrumentation; see host and device diagnostics')
     print('Android smoke suite failed on the first attempt; retrying once from a cleared app state')
     wait_for_system()
     hide_system_error_dialogs()
@@ -302,7 +348,7 @@ if args.no_screenshots:
 else:
     pulled, pull_log = pull_screens()
 (args.output_dir / 'screenshots.log').write_text(pull_log)
-if not suite_passed(output, instrumentation_failed):
+if instrumentation_failed:
     print(output)
     print('\n--- Recent Android logcat ---\n')
     print(logcat[-30000:])

@@ -240,7 +240,16 @@ public class BananaSmokeTest {
         assertFalse("Use a fresh emulator, never a signed-in account", org.telegram.messenger.UserConfig.getInstance(1).isClientActivated());
         final int originalLiteModeFlags = LiteMode.getValue(true);
         final boolean originalGlassBubbles = BananaConfig.get(0, Option.GLASS_BUBBLES);
-        checkAutomaticProxyVisibility(instrumentation, activity);
+        String variant = InstrumentationRegistry.getArguments().getString("banana_settings_variant");
+        assertTrue("Unknown settings variant: " + variant, variant == null || variant.matches("(en|ru):[0-3]"));
+        if (variant == null || "en:0".equals(variant)) {
+            checkAutomaticProxyVisibility(instrumentation, activity);
+            checkLocalPhotoViewer(instrumentation, activity);
+        }
+        runSettingsVariants(instrumentation, activity, variant, originalLiteModeFlags, originalGlassBubbles);
+    }
+
+    private static void checkLocalPhotoViewer(Instrumentation instrumentation, LaunchActivity activity) throws Exception {
         scenario(instrumentation, "photo-viewer-initialization");
         // Regression: first initialization used to add PiP through a null menuItem.
         // Recreate the singleton as well as reusing the same Activity.
@@ -297,11 +306,18 @@ public class BananaSmokeTest {
             instrumentation.runOnMainSync(viewer::destroyPhotoViewer);
             galleryPhoto.delete();
         }
+    }
+
+    private static void runSettingsVariants(Instrumentation instrumentation, LaunchActivity activity, String variant,
+                                            int originalLiteModeFlags, boolean originalGlassBubbles) throws Exception {
+        String[] themes = {"Classic White", "Banana Cream", "Banana Graphite", "Classic Black"};
         java.util.concurrent.atomic.AtomicInteger initialDepth = new java.util.concurrent.atomic.AtomicInteger();
         instrumentation.runOnMainSync(() -> initialDepth.set(activity.getActionBarLayout().getFragmentStack().size()));
         try {
             for (String language : new String[]{"en", "ru"}) {
-                for (String theme : new String[]{"Classic White", "Banana Cream", "Banana Graphite", "Classic Black"}) {
+                for (int index = 0; index < themes.length; index++) {
+                    if (variant != null && !variant.equals(language + ":" + index)) continue;
+                    String theme = themes[index];
                     // One light-palette sample exercises the real GPU shader. Recreating the
                     // full blur stack in all eight locale/theme combinations needlessly retains
                     // render nodes on older and software-rendered API emulators.
@@ -441,6 +457,7 @@ public class BananaSmokeTest {
                                 !activity.getActionBarLayout().isTransitionAnimationInProgress(),
                                 "Extras category must return to the hub");
                     }
+                    scenario(instrumentation, language + "-" + theme + "-before-preview-settings");
                     instrumentation.runOnMainSync(() -> {
                         BananaConfig.set(0, Option.EQUALIZER_ENABLED, true);
                         BananaConfig.set(0, Option.VOICE_CHANGER_ENABLED, true);
@@ -454,6 +471,7 @@ public class BananaSmokeTest {
                             assertTrue("Liquid Glass must be enabled for its preview", LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS));
                         }
                     });
+                    scenario(instrumentation, language + "-" + theme + "-opening-values");
                     tapRow(instrumentation, screen[0], 1003);
                     BananaExtrasValuesActivity[] valuesScreen = new BananaExtrasValuesActivity[1];
                     await(instrumentation, () -> {
@@ -462,6 +480,7 @@ public class BananaSmokeTest {
                         valuesScreen[0] = (BananaExtrasValuesActivity) activity.getActionBarLayout().getLastFragment();
                         return valuesScreen[0].listView != null && valuesScreen[0].listView.isLaidOut();
                     }, "Extras Values must open from the hub");
+                    scenario(instrumentation, language + "-" + theme + "-values-laid-out");
                     assertEveryRowFits(instrumentation, valuesScreen[0]);
                     String valuesName = language + "-" + theme + "-values";
                     capture(instrumentation, valuesName + "-bottom");
