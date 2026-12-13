@@ -228,6 +228,8 @@ public static void togglePaymentByInvoice() {
     public static byte[] pushAuthKey;
     public static byte[] pushAuthKeyId;
     public static boolean forceForumTabs;
+    /** The profile's redesign: its colours on the whole screen, the gifts as bubbles; read by each new profile screen. */
+    public static boolean profileNewDesign = false;
     public static boolean frameMetricsEnabled;
 
     public static String directShareHash;
@@ -268,7 +270,6 @@ public static void togglePaymentByInvoice() {
     public static boolean disableVoiceAudioEffects;
     public static boolean forceDisableTabletMode;
     public static boolean updateStickersOrderOnSend = true;
-    public static boolean useNewBlur;
     public static boolean useSurfaceInStories;
     public static boolean photoViewerBlur = true;
     public static boolean payByInvoice;
@@ -623,6 +624,7 @@ public static void togglePaymentByInvoice() {
             useSystemEmoji = preferences.getBoolean("useSystemEmoji", false);
             useSystemBoldFont = preferences.getBoolean("useSystemBoldFont", false);
             forceForumTabs = preferences.getBoolean("forceForumTabs", false);
+            profileNewDesign = preferences.getBoolean("profileNewDesign", false);
             frameMetricsEnabled = preferences.getBoolean("frameMetricsEnabled", false);
             if (useSystemBoldFont) {
                 AndroidUtilities.mediumTypeface = null;
@@ -679,7 +681,6 @@ public static void togglePaymentByInvoice() {
             isFloatingDebugActive = preferences.getBoolean("floatingDebugActive", false);
             updateStickersOrderOnSend = preferences.getBoolean("updateStickersOrderOnSend", true);
             dayNightWallpaperSwitchHint = preferences.getInt("dayNightWallpaperSwitchHint", 0);
-            useNewBlur = preferences.getBoolean("useNewBlur", true);
             useSurfaceInStories = preferences.getBoolean("useSurfaceInStories", Build.VERSION.SDK_INT >= 30);
             payByInvoice = preferences.getBoolean("payByInvoice", false);
             photoViewerBlur = preferences.getBoolean("photoViewerBlur", true);
@@ -1146,6 +1147,11 @@ public static void togglePaymentByInvoice() {
         editor.apply();
     }
 
+    public static void toggleProfileNewDesign() {
+        profileNewDesign = !profileNewDesign;
+        MessagesController.getGlobalMainSettings().edit().putBoolean("profileNewDesign", profileNewDesign).apply();
+    }
+
     public static void toggleFrameMetricsEnabled() {
         frameMetricsEnabled = !frameMetricsEnabled;
         SharedPreferences preferences = MessagesController.getGlobalMainSettings();
@@ -1393,10 +1399,6 @@ public static void togglePaymentByInvoice() {
         SharedPreferences.Editor editor = preferences.edit();
         editor.putBoolean("compactMode", compactMode);
         editor.apply();
-    }
-
-    public static void toggleChatBlur() {
-        LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR);
     }
 
     public static void toggleForceDisableTabletMode() {
@@ -1739,7 +1741,7 @@ public static void togglePaymentByInvoice() {
     }
 
     public static boolean canBlurChat() {
-        return getDevicePerformanceClass() >= (Build.VERSION.SDK_INT >= 31 ? PERFORMANCE_CLASS_AVERAGE : PERFORMANCE_CLASS_HIGH) || BuildVars.DEBUG_PRIVATE_VERSION;
+        return LiteMode.isBlurSupported() && (getDevicePerformanceClass() >= PERFORMANCE_CLASS_AVERAGE || BuildVars.DEBUG_PRIVATE_VERSION);
     }
 
     public static boolean chatBlurEnabled() {
@@ -1799,13 +1801,6 @@ public static void togglePaymentByInvoice() {
         return getDevicePerformanceClass() <= PERFORMANCE_CLASS_AVERAGE;
     }
 
-    public static void toggleUseNewBlur() {
-        useNewBlur = !useNewBlur;
-        ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE)
-                .edit()
-                .putBoolean("useNewBlur", useNewBlur)
-                .apply();
-    }
 
 
 
