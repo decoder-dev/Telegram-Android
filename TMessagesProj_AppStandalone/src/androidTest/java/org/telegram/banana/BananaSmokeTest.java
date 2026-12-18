@@ -387,8 +387,16 @@ public class BananaSmokeTest {
             Rect visible = new Rect();
             assertTrue("Attachment button must be visible", button.getGlobalVisibleRect(visible));
             button.getLocationOnScreen(center);
-            center[0] += button.getWidth() / 2;
-            center[1] += button.getHeight() / 2;
+            if (button instanceof org.telegram.ui.Components.ChatActivityEnterView.SendButton) {
+                org.telegram.ui.Components.ChatActivityEnterView.SendButton send =
+                        (org.telegram.ui.Components.ChatActivityEnterView.SendButton) button;
+                // Its canvas is larger than the pill; only the bottom-right area accepts touches.
+                center[0] += send.getWidth() - send.width() / 2;
+                center[1] += send.getHeight() - send.height() / 2;
+            } else {
+                center[0] += button.getWidth() / 2;
+                center[1] += button.getHeight() / 2;
+            }
         });
         tap(instrumentation, center[0], center[1]);
     }
