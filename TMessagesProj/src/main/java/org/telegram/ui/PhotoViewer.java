@@ -7552,10 +7552,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 }
             }
 
-            if (captionEdit.isCaptionOverLimit()) {
-                AndroidUtilities.shakeViewSpring(captionEdit.limitTextView, shiftDp = -shiftDp);
+            final CaptionContainerView caption = getCaptionView();
+            if (caption.isCaptionOverLimit()) {
+                AndroidUtilities.shakeViewSpring(caption.limitTextView, shiftDp = -shiftDp);
                 BotWebViewVibrationEffect.APP_ERROR.vibrate();
-                if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && MessagesController.getInstance(currentAccount).config.captionLengthLimitPremium.get() > captionEdit.getCodePointCount()) {
+                if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && MessagesController.getInstance(currentAccount).config.captionLengthLimitPremium.get() > caption.getCodePointCount()) {
                     showCaptionLimitBulletin(containerView);
                 }
                 return;
@@ -7572,7 +7573,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             final boolean isStoryViewer = parentFragment != null && parentFragment.getLastStoryViewer() != null;
             if (parentChatActivity != null && parentChatActivity.isInScheduleMode()) return false;
             if (parentChatActivity == null && !isStoryViewer && placeProvider == null) return false;
-            if (captionEdit.isCaptionOverLimit()) return false;
+            if (getCaptionView().isCaptionOverLimit()) return false;
             final TLRPC.User user;
             final boolean canScheduleMessage;
             if (parentChatActivity != null) {
@@ -8271,7 +8272,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     return;
                 }
             }
-            doneButtonPressed = true;
             if (videoEditedInfo != null) {
                 long sizeToCheck = (long) (videoEditedInfo.estimatedSize * 0.9f);
                 if ((sizeToCheck > FileLoader.DEFAULT_MAX_FILE_SIZE && !UserConfig.getInstance(currentAccount).isPremium()) || sizeToCheck > FileLoader.DEFAULT_MAX_FILE_SIZE_PREMIUM) {
@@ -8282,6 +8282,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     return;
                 }
             }
+            applyCaption();
+            doneButtonPressed = true;
             if (!replace) {
                 if (sendPhotoType == SELECT_TYPE_STICKER) {
                     Object object = imagesArrLocals.get(currentIndex);
@@ -8555,10 +8557,16 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     private boolean isCaptionOpen() {
         final CaptionContainerView captionView = getCaptionView();
-        return (
-            captionView != null &&
-            (captionView.keyboardNotifier.keyboardVisible() || captionView.editText.isPopupShowing())
-        );
+        if (captionView == null) {
+            return false;
+        }
+        // This viewer lays out behind the system bars. A visible-frame height difference
+        // (or a pending keyboard request) can persist with no IME on screen.
+        final WindowInsetsCompat windowInsets = ViewCompat.getRootWindowInsets(windowView);
+        return captionView.editText.isPopupShowing()
+                || (windowInsets != null
+                    ? windowInsets.isVisible(WindowInsetsCompat.Type.ime())
+                    : captionView.keyboardShown);
     }
 
     private void showShareAlert(ArrayList<MessageObject> messages) {
@@ -23547,9 +23555,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 .show(!above);
         }
 
-        if (captionEdit != null) {
-            captionEdit.closeKeyboard();
-        }
+        toView.closeKeyboard();
     }
 
     public static float getSavedProgressFast(MessageObject msg) {

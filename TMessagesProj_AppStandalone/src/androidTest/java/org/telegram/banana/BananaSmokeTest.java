@@ -302,10 +302,95 @@ public class BananaSmokeTest {
                 instrumentation.runOnMainSync(() -> viewer.closePhoto(false, false));
                 await(instrumentation, () -> !viewer.isVisible(), "Photo viewer must close before reopening");
             }
+            checkAttachmentActions(instrumentation, activity, viewer, galleryPhoto, animation);
         } finally {
             instrumentation.runOnMainSync(viewer::destroyPhotoViewer);
             galleryPhoto.delete();
         }
+    }
+
+    private static void checkAttachmentActions(Instrumentation instrumentation, LaunchActivity activity,
+                                               org.telegram.ui.PhotoViewer viewer, File photo,
+                                               java.lang.reflect.Field animation) throws Exception {
+        Class<?> viewerClass = org.telegram.ui.PhotoViewer.class;
+        java.lang.reflect.Field mode = viewerClass.getDeclaredField("currentEditMode");
+        java.lang.reflect.Field crop = viewerClass.getDeclaredField("cropItem");
+        java.lang.reflect.Field send = viewerClass.getDeclaredField("pickerViewSendButton");
+        java.lang.reflect.Field bottom = viewerClass.getDeclaredField("captionEdit");
+        java.lang.reflect.Field top = viewerClass.getDeclaredField("topCaptionEdit");
+        java.lang.reflect.Method moveCaption = viewerClass.getDeclaredMethod("toggleCaptionAbove");
+        for (java.lang.reflect.AccessibleObject member : new java.lang.reflect.AccessibleObject[]{
+                mode, crop, send, bottom, top, moveCaption}) {
+            member.setAccessible(true);
+        }
+        org.telegram.messenger.MediaController.PhotoEntry entry = new org.telegram.messenger.MediaController.PhotoEntry(
+                0, 2, 1, photo.getAbsolutePath(), 0, false, 64, 64, photo.length());
+        java.util.concurrent.atomic.AtomicInteger sends = new java.util.concurrent.atomic.AtomicInteger();
+        String expectedCaption = "Attachment preview";
+        org.telegram.ui.PhotoViewer.EmptyPhotoViewerProvider provider = new org.telegram.ui.PhotoViewer.EmptyPhotoViewerProvider() {
+            private boolean above;
+            @Override public boolean canMoveCaptionAbove() { return true; }
+            @Override public boolean isCaptionAbove() { return above; }
+            @Override public void moveCaptionAbove(boolean value) { above = value; }
+            @Override
+            public void sendButtonPressed(int index, org.telegram.messenger.VideoEditedInfo info, boolean notify,
+                                          int scheduleDate, int scheduleRepeatPeriod, boolean forceDocument) {
+                assertEquals(0, index);
+                assertEquals(expectedCaption, entry.caption.toString());
+                sends.incrementAndGet();
+            }
+        };
+        instrumentation.runOnMainSync(() -> {
+            viewer.setParentActivity(activity);
+            java.util.ArrayList<Object> items = new java.util.ArrayList<>();
+            items.add(entry);
+            assertTrue(viewer.openPhotoForSelect(items, 0, 0, false, provider, null));
+        });
+        await(instrumentation, () -> {
+            try { return viewer.isVisible() && viewer.centerImage.getBitmap() != null && animation.getInt(viewer) == 0; }
+            catch (IllegalAccessException error) { throw new AssertionError(error); }
+        }, "Attachment preview must be ready");
+
+        View cropButton = (View) crop.get(viewer);
+        View sendButton = (View) send.get(viewer);
+        instrumentation.runOnMainSync(() -> {
+            try {
+                ((org.telegram.ui.Stories.recorder.CaptionContainerView) bottom.get(viewer)).setText(expectedCaption);
+                moveCaption.invoke(viewer);
+                // Simulate the keyboard-show request sticking after an IME dismissal or a move.
+                // The window has no visible IME, so the pending request must not block the buttons.
+                ((org.telegram.ui.Stories.recorder.CaptionContainerView) top.get(viewer)).keyboardNotifier.awaitKeyboard();
+            } catch (ReflectiveOperationException error) {
+                throw new AssertionError(error);
+            }
+        });
+        capture(instrumentation, "attachment-caption-above");
+        tapAttachmentButton(instrumentation, cropButton);
+        await(instrumentation, () -> {
+            try { return mode.getInt(viewer) == org.telegram.ui.PhotoViewer.EDIT_MODE_CROP; }
+            catch (IllegalAccessException error) { throw new AssertionError(error); }
+        }, "Crop must open with the IME hidden even if the old notifier is still waiting");
+        capture(instrumentation, "attachment-crop-editor");
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+        await(instrumentation, () -> {
+            try { return mode.getInt(viewer) == 0 && sendButton.isShown() && sendButton.getAlpha() > .95f; }
+            catch (IllegalAccessException error) { throw new AssertionError(error); }
+        }, "Closing crop must restore the attachment toolbar");
+        tapAttachmentButton(instrumentation, sendButton);
+        await(instrumentation, () -> sends.get() == 1 && !viewer.isVisible(),
+                "Send must deliver the attachment and its caption to the picker exactly once");
+    }
+
+    private static void tapAttachmentButton(Instrumentation instrumentation, View button) {
+        int[] center = new int[2];
+        instrumentation.runOnMainSync(() -> {
+            Rect visible = new Rect();
+            assertTrue("Attachment button must be visible", button.getGlobalVisibleRect(visible));
+            button.getLocationOnScreen(center);
+            center[0] += button.getWidth() / 2;
+            center[1] += button.getHeight() / 2;
+        });
+        tap(instrumentation, center[0], center[1]);
     }
 
     private static void runSettingsVariants(Instrumentation instrumentation, LaunchActivity activity, String variant,
