@@ -196,8 +196,11 @@ Verification: Earlier commits verified in CI (JVM tests, compile, API 33–36 sc
 | BUG-014 | P2 | `BananaConfig.migrateAyuDuplicates` | Migration resets AyuGram's `useScheduledMessages`, but Banana scheduling needs the full ghost preset, which includes stories that AyuGram never had. Auto-scheduling stops after the upgrade. | Keeping the Ayu flag would leave it with no visible switch, and forcing story reads on adds privacy behaviour. Needs a product decision; the migration has already run on existing installs. |
 | BUG-015 | P2 | `ChatActivity` OPTION_TTL → `markMessageAsRead2` / `SecretChatHelper` | With "Don't read messages" on, the explicit "TTL" action arms local self-destruct, but the read never reaches the server. | Needs a `force` path through core read methods; needs authenticated testing. |
 | BUG-016 | P2 | `MessageHistory`, `UserConfig.clearConfig` | The deleted/edited-message archive and up to 512 MB of media per owner are never wiped on logout. | Product decision (keep or wipe on logout). |
-| BUG-030 | P3 | `LaunchActivity` `tg://xiaomi` | Any link opens the system uninstall dialog on MIUI (AyuGram easter egg). | Removing a fork feature needs the owner's approval. |
 | BUG-034 | P3 | `DialogCell` / `MessageFilters.notifyChanged` | Banana filters do not apply to chat-list previews, yet every batch reloads the dialogs. | Product decision. |
+
+## Resolved on the 13.4.6 base
+
+- BUG-030. The Xiaomi link now only displays the device-specific bulletin. It no longer requests package removal.
 
 ## Resolved 2026-11-24
 

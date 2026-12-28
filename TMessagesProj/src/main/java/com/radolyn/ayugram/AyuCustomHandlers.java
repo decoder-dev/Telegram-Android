@@ -9,10 +9,6 @@
 
 package com.radolyn.ayugram;
 
-import org.telegram.messenger.ApplicationLoader;
-
-import android.content.Intent;
-import android.net.Uri;
 import org.telegram.messenger.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.BulletinFactory;
@@ -33,11 +29,6 @@ public class AyuCustomHandlers {
 
         if (XiaomiUtilities.isMIUI()) {
             BulletinFactory.of(fragment).createSimpleBulletin(R.raw.info, LocaleController.getString(R.string.SecretMessageXiaomiFailure)).show();
-
-            Intent intent = new Intent(Intent.ACTION_DELETE);
-            intent.setData(Uri.parse("package:" + ApplicationLoader.applicationContext.getPackageName()));
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ApplicationLoader.applicationContext.startActivity(intent);
         } else {
             BulletinFactory.of(fragment).createSimpleBulletin(R.raw.info, LocaleController.getString(R.string.SecretMessageXiaomiSuccess)).show();
         }
