@@ -2,6 +2,12 @@
 
 Notable BananaGram Android changes. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [13.4.6-rc.27]
+
+- Batch channel lookups during sync and reduce redundant chat redraws and glow allocations.
+- Preserve downloads when moving a completed file fails and ignore stale cancellation replies.
+- Fall back to the system ringtone for unreadable custom tones and center glass preview labels.
+
 ## [13.4.6-rc.26]
 
 - Updated the Telegram base to 13.4.6 (7421) and adapted blur settings.
