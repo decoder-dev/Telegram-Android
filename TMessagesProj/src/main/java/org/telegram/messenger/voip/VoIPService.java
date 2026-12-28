@@ -59,8 +59,6 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
-import android.media.MediaPlayer;
-import android.media.RingtoneManager;
 import android.media.SoundPool;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.media.audiofx.NoiseSuppressor;
@@ -75,7 +73,6 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.Vibrator;
-import android.provider.Settings;
 import android.telecom.CallAudioState;
 import android.telecom.Connection;
 import android.telecom.DisconnectCause;
@@ -241,7 +238,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	private boolean isHeadsetPlugged;
 	private int previousAudioOutput = -1;
 	private ArrayList<StateListener> stateListeners = new ArrayList<>();
-	private MediaPlayer ringtonePlayer;
+	private final CallRingtone ringtonePlayer = new CallRingtone();
 	private Vibrator vibrator;
 	private SoundPool soundPool;
 	private int spRingbackID;
@@ -545,7 +542,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 					AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
 					if (am.getRingerMode() == AudioManager.RINGER_MODE_SILENT) {
 						stopRinging();
-					} else if (ringtonePlayer == null) {
+					} else if (!ringtonePlayer.isActive()) {
 						startRingtoneAndVibration(user.id);
 					}
 				}
@@ -4265,11 +4262,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 
 	public void stopRinging() {
 		synchronized (sync) {
-			if (ringtonePlayer != null) {
-				ringtonePlayer.stop();
-				ringtonePlayer.release();
-				ringtonePlayer = null;
-			}
+			ringtonePlayer.stop();
 		}
 		if (vibrator != null) {
 			vibrator.cancel();
@@ -4350,60 +4343,20 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
 		boolean needRing = am.getRingerMode() != AudioManager.RINGER_MODE_SILENT;
 		if (needRing) {
-			if (ringtonePlayer != null) {
+			if (ringtonePlayer.isActive()) {
 				return;
 			}
 			synchronized (sync) {
-				if (ringtonePlayer != null) {
+				if (ringtonePlayer.isActive()) {
 					return;
 				}
-				ringtonePlayer = new MediaPlayer();
-				ringtonePlayer.setOnPreparedListener(mediaPlayer -> {
-					try {
-						ringtonePlayer.start();
-					} catch (Throwable e) {
-						FileLog.e(e);
-					}
-				});
-				ringtonePlayer.setLooping(true);
 				final int ringStream = isHeadsetPlugged ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_RING;
-				ringtonePlayer.setAudioStreamType(ringStream);
 				if (!USE_CONNECTION_SERVICE) {
 					// with a headset too, or the music keeps playing over the ringtone
 					int focusResult = am.requestAudioFocus(this, ringStream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
 					hasAudioFocus = focusResult == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
 				}
-				try {
-					String notificationUri;
-					if (prefs.getBoolean("custom_" + chatID, false)) {
-						notificationUri = prefs.getString("ringtone_path_" + chatID, null);
-					} else {
-						notificationUri = prefs.getString("CallsRingtonePath", null);
-					}
-					Uri ringtoneUri;
-					boolean isDafaultUri = false;
-					if (notificationUri == null) {
-						ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-						isDafaultUri = true;
-					} else {
-						Uri defaultUri = Settings.System.DEFAULT_RINGTONE_URI;
-						if (defaultUri != null && notificationUri.equalsIgnoreCase(defaultUri.getPath())) {
-							ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-							isDafaultUri = true;
-						} else {
-							ringtoneUri = Uri.parse(notificationUri);
-						}
-					}
-					FileLog.d("start ringtone with " + isDafaultUri + " " + ringtoneUri);
-					ringtonePlayer.setDataSource(this, ringtoneUri);
-					ringtonePlayer.prepareAsync();
-				} catch (Exception e) {
-					FileLog.e(e);
-					if (ringtonePlayer != null) {
-						ringtonePlayer.release();
-						ringtonePlayer = null;
-					}
-				}
+				ringtonePlayer.start(this, prefs, chatID, ringStream);
 				int vibrate;
 				if (prefs.getBoolean("custom_" + chatID, false)) {
 					vibrate = prefs.getInt("calls_vibrate_" + chatID, 0);

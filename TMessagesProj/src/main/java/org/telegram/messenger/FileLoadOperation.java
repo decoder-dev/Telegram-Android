@@ -21,6 +21,7 @@ import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.Storage.CacheModel;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.FileInputStream;
 import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
@@ -1639,6 +1640,8 @@ public class FileLoadOperation {
                             gzipInputStream.close();
                             cacheFileTempLocal.delete();
                             cacheFileTempLocal = cacheFileGzipTemp;
+                            // Subsequent rename attempts need the decompressed file too.
+                            cacheFileTemp = cacheFileGzipTemp;
                             ungzip = false;
                         } catch (ZipException zipException) {
                             ungzip = false;
@@ -1683,13 +1686,11 @@ public class FileLoadOperation {
                                 FileLog.e(e);
                             }
                         }
-                        if (!renameResult && renameRetryCount == 3) {
+                        if (!renameResult && DownloadFileCommit.lastAttempt(renameRetryCount)) {
                             try {
-                                renameResult = AndroidUtilities.copyFile(cacheFileTempLocal, cacheFileFinal);
-                                if (renameResult) {
-                                    cacheFileFinal.delete();
-                                }
-                            } catch (Throwable e) {
+                                DownloadFileCommit.copyToDestination(cacheFileTempLocal, cacheFileFinal, parentObject instanceof TLRPC.TL_theme);
+                                renameResult = true;
+                            } catch (IOException | SecurityException e) {
                                 FileLog.e(e);
                             }
                         }
@@ -1697,8 +1698,8 @@ public class FileLoadOperation {
                             if (BuildVars.LOGS_ENABLED) {
                                 FileLog.e("unable to rename temp = " + cacheFileTempLocal + " to final = " + cacheFileFinal + " retry = " + renameRetryCount);
                             }
-                            renameRetryCount++;
-                            if (renameRetryCount < 3) {
+                            if (!DownloadFileCommit.lastAttempt(renameRetryCount)) {
+                                renameRetryCount++;
                                 state = stateDownloading;
                                 Utilities.stageQueue.postRunnable(() -> {
                                     try {
@@ -1707,6 +1708,10 @@ public class FileLoadOperation {
                                         onFail(false, 0);
                                     }
                                 }, 200);
+                                return;
+                            }
+                            if (!cacheFileTempLocal.isFile()) {
+                                Utilities.stageQueue.postRunnable(() -> onFail(false, 0));
                                 return;
                             }
                             cacheFileFinal = cacheFileTempLocal;
@@ -2528,6 +2533,14 @@ public class FileLoadOperation {
             final int requestToken = requestInfo.requestToken = ConnectionsManager.getInstance(currentAccount).sendRequestSync(request, (response, error) -> {
                 if (requestInfo.cancelled) {
                     FileLog.e("received chunk but definitely cancelled offset=" + requestInfo.offset + " size=" + requestInfo.chunkSize + " token=" + requestInfo.requestToken);
+                    return;
+                }
+                if (requestInfo.cancelling && error != null) {
+                    // A late error has no usable bytes and must never displace a
+                    // fresh request at the same offset or refresh its reference.
+                    if (requestInfo.whenCancelled != null) {
+                        requestInfo.whenCancelled.run();
+                    }
                     return;
                 }
                 if (requestInfo.cancelling) {

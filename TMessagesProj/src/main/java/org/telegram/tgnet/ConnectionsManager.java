@@ -565,14 +565,23 @@ public class ConnectionsManager extends BaseController {
                         buff.reused = true;
                         responseSize = buff.limit();
                         int magic = buff.readInt32(true);
-                        try {
-                            resp = object.deserializeResponse(buff, magic, true);
-                        } catch (Exception e2) {
-                            if (BuildVars.DEBUG_PRIVATE_VERSION) {
-                                throw e2;
+                        if (magic == ServiceMessageConstructors.RPC_ANSWER_DROPPED_RUNNING
+                                && (object instanceof TLRPC.TL_upload_getFile || object instanceof TLRPC.TL_upload_getWebFile || object instanceof TLRPC.TL_upload_getCdnFile)) {
+                            // rpc_drop_answer raced a download. Complete its cancellation
+                            // through the normal delegate, without decoding it as file data.
+                            error = new TLRPC.TL_error();
+                            error.code = -2000;
+                            error.text = "REQUEST_CANCELLED";
+                        } else {
+                            try {
+                                resp = object.deserializeResponse(buff, magic, true);
+                            } catch (Exception e2) {
+                                if (BuildVars.DEBUG_PRIVATE_VERSION) {
+                                    throw e2;
+                                }
+                                FileLog.fatal(e2);
+                                return;
                             }
-                            FileLog.fatal(e2);
-                            return;
                         }
                     } else if (errorText != null) {
                         error = new TLRPC.TL_error();

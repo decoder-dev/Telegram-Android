@@ -1024,34 +1024,20 @@ public class FileRefController extends BaseController {
             getConnectionsManager().sendRequest(req, (RequestDelegate) requester.args[1]);
         } else if (requester.args[1] instanceof FileLoadOperation) {
             FileLoadOperation fileLoadOperation = (FileLoadOperation) requester.args[1];
-            String oldRef = null;
-            String newRef = null;
             if (locationReplacement != null) {
                 if (fromCache && isSameReference(fileLoadOperation.location.file_reference, locationReplacement.file_reference)) {
                     return false;
                 }
-                if (BuildVars.LOGS_ENABLED) {
-                    oldRef = Utilities.bytesToHex(fileLoadOperation.location.file_reference);
-                }
                 fileLoadOperation.location = locationReplacement;
-                if (BuildVars.LOGS_ENABLED) {
-                    newRef = Utilities.bytesToHex(fileLoadOperation.location.file_reference);
-                }
             } else {
                 if (fromCache && isSameReference(requester.location.file_reference, file_reference)) {
                     return false;
                 }
-                if (BuildVars.LOGS_ENABLED) {
-                    oldRef = Utilities.bytesToHex(fileLoadOperation.location.file_reference);
-                }
                 fileLoadOperation.location.file_reference = requester.location.file_reference = file_reference;
-                if (BuildVars.LOGS_ENABLED) {
-                    newRef = Utilities.bytesToHex(fileLoadOperation.location.file_reference);
-                }
             }
             fileLoadOperation.requestingReference = false;
             if (BuildVars.LOGS_ENABLED) {
-                FileLog.d("debug_loading: " + fileLoadOperation.getCacheFileFinal().getName() + " " + oldRef + " " + newRef + " reference updated resume download");
+                FileLog.d("debug_loading: " + fileLoadOperation.getCacheFileFinal().getName() + " reference updated resume download");
             }
             fileLoadOperation.startDownloadRequest(-1);
         }
@@ -2016,33 +2002,19 @@ public class FileRefController extends BaseController {
             }
         } else if (args[1] instanceof FileLoadOperation) {
             FileLoadOperation fileLoadOperation = (FileLoadOperation) args[1];
-            String oldRef = null;
-            String newRef = null;
             if (locationReplacement != null) {
                 if (isSameReference(fileLoadOperation.location.file_reference, locationReplacement.file_reference)) {
                     return false;
                 }
-                if (BuildVars.LOGS_ENABLED) {
-                    oldRef = Utilities.bytesToHex(fileLoadOperation.location.file_reference);
-                }
                 fileLoadOperation.location = locationReplacement;
-                if (BuildVars.LOGS_ENABLED) {
-                    newRef = Utilities.bytesToHex(fileLoadOperation.location.file_reference);
-                }
             } else {
                 if (isSameReference(location.file_reference, file_reference)) {
                     return false;
                 }
-                if (BuildVars.LOGS_ENABLED) {
-                    oldRef = Utilities.bytesToHex(fileLoadOperation.location.file_reference);
-                }
                 fileLoadOperation.location.file_reference = location.file_reference = file_reference;
-                if (BuildVars.LOGS_ENABLED) {
-                    newRef = Utilities.bytesToHex(fileLoadOperation.location.file_reference);
-                }
             }
             if (BuildVars.LOGS_ENABLED) {
-                FileLog.d("debug_loading: from fileref cache updated fileref from " + oldRef + " to " + newRef);
+                FileLog.d("debug_loading: refreshed file reference from cache");
             }
         }
         return true;

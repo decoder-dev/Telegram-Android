@@ -14,14 +14,10 @@ import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
-import android.media.RingtoneManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.provider.Settings;
 import android.text.SpannableString;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
@@ -275,7 +271,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
     }
 
     private static final Object sync = new Object();
-    private static MediaPlayer ringtonePlayer;
+    private static final CallRingtone ringtonePlayer = new CallRingtone();
     private static Vibrator vibrator;
 
     public static void startRinging(Context context, int account, long user_id) {
@@ -284,58 +280,15 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
         boolean needRing = am.getRingerMode() != AudioManager.RINGER_MODE_SILENT;
         final boolean isHeadsetPlugged = am.isWiredHeadsetOn();
         if (needRing) {
-            if (ringtonePlayer != null) {
+            if (ringtonePlayer.isActive()) {
                 return;
             }
             synchronized (sync) {
-                if (ringtonePlayer != null) {
+                if (ringtonePlayer.isActive()) {
                     return;
                 }
-                ringtonePlayer = new MediaPlayer();
-                ringtonePlayer.setOnPreparedListener(mediaPlayer -> {
-                    try {
-                        ringtonePlayer.start();
-                    } catch (Throwable e) {
-                        FileLog.e(e);
-                    }
-                });
-                ringtonePlayer.setLooping(true);
-                if (isHeadsetPlugged) {
-                    ringtonePlayer.setAudioStreamType(AudioManager.STREAM_VOICE_CALL);
-                } else {
-                    ringtonePlayer.setAudioStreamType(AudioManager.STREAM_RING);
-                }
-                try {
-                    String notificationUri;
-                    if (prefs.getBoolean("custom_" + user_id, false)) {
-                        notificationUri = prefs.getString("ringtone_path_" + user_id, null);
-                    } else {
-                        notificationUri = prefs.getString("CallsRingtonePath", null);
-                    }
-                    Uri ringtoneUri;
-                    boolean isDafaultUri = false;
-                    if (notificationUri == null) {
-                        ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-                        isDafaultUri = true;
-                    } else {
-                        Uri defaultUri = Settings.System.DEFAULT_RINGTONE_URI;
-                        if (defaultUri != null && notificationUri.equalsIgnoreCase(defaultUri.getPath())) {
-                            ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-                            isDafaultUri = true;
-                        } else {
-                            ringtoneUri = Uri.parse(notificationUri);
-                        }
-                    }
-                    FileLog.d("start ringtone with " + isDafaultUri + " " + ringtoneUri);
-                    ringtonePlayer.setDataSource(context, ringtoneUri);
-                    ringtonePlayer.prepareAsync();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                    if (ringtonePlayer != null) {
-                        ringtonePlayer.release();
-                        ringtonePlayer = null;
-                    }
-                }
+                int ringStream = isHeadsetPlugged ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_RING;
+                ringtonePlayer.start(context, prefs, user_id, ringStream);
                 int vibrate;
                 if (prefs.getBoolean("custom_" + user_id, false)) {
                     vibrate = prefs.getInt("calls_vibrate_" + user_id, 0);
@@ -367,11 +320,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
 
     public static void stopRinging() {
         synchronized (sync) {
-            if (ringtonePlayer != null) {
-                ringtonePlayer.stop();
-                ringtonePlayer.release();
-                ringtonePlayer = null;
-            }
+            ringtonePlayer.stop();
         }
         if (vibrator != null) {
             vibrator.cancel();
