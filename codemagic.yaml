@@ -20,8 +20,9 @@ workflows:
           python3 scripts/audit-extras.py
           mkdir -p build/qa
           git rev-parse HEAD > build/qa/commit.txt
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" compile --dir TMessagesProj/src/main/res -o "$TMPDIR/banana-res.zip"
+          source scripts/codemagic-sdk.sh
+          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" compile --dir TMessagesProj/src/main/res -o "${TMPDIR:-/tmp}/banana-res.zip"
       - name: Fetch pinned Android dependencies
         script: |
           set -eo pipefail
@@ -39,6 +40,7 @@ workflows:
       - name: Run offline emulator checks and capture screenshots
         script: |
           set -eo pipefail
+          source scripts/codemagic-sdk.sh
           image="system-images;android-${QA_API};google_apis;arm64-v8a"
           sdkmanager --install "emulator" "$image"
           echo no | avdmanager create avd --force --name banana_qa --package "$image" --device pixel_2
