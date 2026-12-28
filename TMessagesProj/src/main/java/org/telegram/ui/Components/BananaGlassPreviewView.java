@@ -462,16 +462,16 @@ public final class BananaGlassPreviewView extends FrameLayout {
 
             textPaint.setColor(Theme.getColor(Theme.key_chat_messageTextIn, resourcesProvider));
             canvas.drawText(LocaleController.getString(R.string.BananaGlassPreviewIncoming),
-                    incomingLeft + dp(13), incomingTop + bubbleHeight / 2f + (textPaint.getTextSize() - textPaint.descent() - textPaint.ascent()) / 2f,
+                    incomingLeft + dp(13), incomingTop + (bubbleHeight - textPaint.ascent() - textPaint.descent()) / 2f,
                     textPaint);
             textPaint.setColor(Theme.getColor(Theme.key_chat_messageTextOut, resourcesProvider));
             canvas.drawText(LocaleController.getString(R.string.BananaGlassPreviewOutgoing),
-                    outgoingLeft + dp(12), outgoingTop + bubbleHeight / 2f + (textPaint.getTextSize() - textPaint.descent() - textPaint.ascent()) / 2f,
+                    outgoingLeft + dp(12), outgoingTop + (bubbleHeight - textPaint.ascent() - textPaint.descent()) / 2f,
                     textPaint);
             timePaint.setColor(Theme.getColor(Theme.key_chat_outTimeText, resourcesProvider));
             final String time = "12:45";
             canvas.drawText(time, outgoingLeft + outgoingWidth - dp(29),
-                    outgoingTop + bubbleHeight / 2f + (timePaint.getTextSize() - timePaint.descent() - timePaint.ascent()) / 2f,
+                    outgoingTop + (bubbleHeight - timePaint.ascent() - timePaint.descent()) / 2f,
                     timePaint);
         }
 
