@@ -60,7 +60,7 @@ workflows:
           accel=auto
           if [[ ! -w /dev/kvm ]]; then accel=off; fi
           echo "emulator acceleration: $accel"
-          "$ANDROID_HOME/emulator/emulator" -accel "$accel" -avd banana_qa -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -memory 3072 >build/qa/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -accel "$accel" -avd banana_qa -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim -gpu lavapipe -memory 3072 >build/qa/emulator.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in {1..420}; do
@@ -75,6 +75,18 @@ workflows:
           for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
             adb -s emulator-5554 shell settings put global "$setting" 0
           done
+          # Keep diagnostic frames even if the emulator process exits mid-suite.
+          # The suite's own screenshot checks still use only its final output.
+          (
+            while sleep 35; do
+              adb -s emulator-5554 pull /sdcard/Android/data/org.telegram.messenger.web/files/banana-smoke build/qa/checkpoint-next >/dev/null 2>&1 || continue
+              mkdir -p build/qa/checkpoint
+              mv build/qa/checkpoint-next/*.png build/qa/checkpoint/ 2>/dev/null || true
+              rmdir build/qa/checkpoint-next 2>/dev/null || true
+            done
+          ) &
+          checkpoint=$!
+          trap 'kill "$checkpoint" "$pid" 2>/dev/null || true' EXIT
           python3 scripts/run-android-smoke.py --serial emulator-5554 --expected-api "$QA_API" --voice-probe 2>&1 | tee build/qa/smoke.log
     artifacts:
       - build/qa/**
