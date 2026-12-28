@@ -1,7 +1,7 @@
 workflows:
   android-qa:
     name: BananaGram Android QA
-    instance_type: mac_mini_m2
+    instance_type: linux_x2
     max_build_duration: 120
     environment:
       java: 17
@@ -21,6 +21,8 @@ workflows:
           mkdir -p build/qa
           git rev-parse HEAD > build/qa/commit.txt
           source scripts/codemagic-sdk.sh
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$CM_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$CM_ENV"
           sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" compile --dir TMessagesProj/src/main/res -o "${TMPDIR:-/tmp}/banana-res.zip"
       - name: Fetch pinned Android dependencies
@@ -36,22 +38,40 @@ workflows:
       - name: Assemble debug and instrumentation APKs
         script: |
           set -eo pipefail
-          python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.workers.max=3 -Pandroid.injected.build.abi=arm64-v8a :TMessagesProj_AppStandalone:assembleAfatDebug :TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest 2>&1 | tee build/qa/assemble.log
+          python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.workers.max=3 -Pandroid.injected.build.abi=x86_64 :TMessagesProj_AppStandalone:assembleAfatDebug :TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest 2>&1 | tee build/qa/assemble.log
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import zipfile
+          apks = [f for f in Path("TMessagesProj_AppStandalone/build").rglob("*.apk") if f.is_file()]
+          with zipfile.ZipFile("build/qa/debug-apks.zip", "w") as archive:
+              for apk in apks:
+                  print(apk)
+                  archive.write(apk)
+          if len(apks) != 2:
+              raise SystemExit(f"Expected app and instrumentation APKs, got {len(apks)}")
+          PYTHON
       - name: Run offline emulator checks and capture screenshots
         script: |
           set -eo pipefail
           source scripts/codemagic-sdk.sh
-          image="system-images;android-${QA_API};google_apis;arm64-v8a"
+          image="system-images;android-${QA_API};google_apis;x86_64"
           sdkmanager --install "emulator" "$image"
           echo no | avdmanager create avd --force --name banana_qa --package "$image" --device pixel_2
-          "$ANDROID_HOME/emulator/emulator" -avd banana_qa -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -memory 3072 >build/qa/emulator.log 2>&1 &
+          accel=auto
+          if [[ ! -w /dev/kvm ]]; then accel=off; fi
+          echo "emulator acceleration: $accel"
+          "$ANDROID_HOME/emulator/emulator" -accel "$accel" -avd banana_qa -port 5554 -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader -memory 3072 >build/qa/emulator.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in {1..120}; do
+          for i in {1..420}; do
             kill -0 "$pid"
             if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
           done
+          if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" != 1 ]]; then
+            echo "Emulator boot timed out"
+            exit 1
+          fi
           for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
             adb -s emulator-5554 shell settings put global "$setting" 0
           done
