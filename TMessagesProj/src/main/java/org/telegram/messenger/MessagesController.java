@@ -16938,9 +16938,13 @@ public class MessagesController extends BaseController implements NotificationCe
         int interfaceUpdateMask = 0;
         long clientUserId = getUserConfig().getClientUserId();
 
+        // A difference slice may carry hundreds of channel gap notifications.
+        // Batch only the cold reads. Each update still runs in its original order.
+        LongSparseIntArray storedChannelPts = null;
+        int channelGapCount = 0;
         for (int c = 0, size3 = updates.size(); c < size3; c++) {
             TLRPC.Update baseUpdate = updates.get(c);
-            if (BuildVars.LOGS_ENABLED && baseUpdate != null) {
+            if (BuildVars.LOGS_ENABLED && baseUpdate != null && !(baseUpdate instanceof TL_update.TL_updateChannelTooLong)) {
                 FileLog.d("process update " + baseUpdate.getClass().getSimpleName());
             }
             if (baseUpdate instanceof TL_update.TL_updateNewMessage || baseUpdate instanceof TL_update.TL_updateNewChannelMessage || baseUpdate instanceof TL_update.TL_updateNewScheduledMessage) {
@@ -17730,12 +17734,23 @@ public class MessagesController extends BaseController implements NotificationCe
                 webPages.put(update.webpage.id, update.webpage);
             } else if (baseUpdate instanceof TL_update.TL_updateChannelTooLong) {
                 TL_update.TL_updateChannelTooLong update = (TL_update.TL_updateChannelTooLong) baseUpdate;
-                if (BuildVars.LOGS_ENABLED) {
-                    FileLog.d(baseUpdate + " channelId = " + update.channel_id);
-                }
+                channelGapCount++;
                 int channelPts = channelsPts.get(update.channel_id, 0);
                 if (channelPts == 0) {
-                    channelPts = getMessagesStorage().getChannelPtsSync(update.channel_id);
+                    if (storedChannelPts == null) {
+                        HashSet<Long> missing = new HashSet<>();
+                        for (int index = c; index < size3; index++) {
+                            TLRPC.Update item = updates.get(index);
+                            if (item instanceof TL_update.TL_updateChannelTooLong) {
+                                long id = ((TL_update.TL_updateChannelTooLong) item).channel_id;
+                                if (channelsPts.get(id, 0) == 0) {
+                                    missing.add(id);
+                                }
+                            }
+                        }
+                        storedChannelPts = getMessagesStorage().getChannelPtsBatchSync(new ArrayList<>(missing));
+                    }
+                    channelPts = storedChannelPts.get(update.channel_id, 0);
                     if (channelPts == 0) {
                         TLRPC.Chat chat = chatsDict.get(update.channel_id);
                         if (chat == null || chat.min) {
@@ -18214,6 +18229,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 updatesOnMainThread.add(baseUpdate);
             }
+        }
+        if (BuildVars.LOGS_ENABLED && channelGapCount > 0) {
+            FileLog.d("process update TL_updateChannelTooLong count=" + channelGapCount);
         }
 
         // --- AyuGram request hook

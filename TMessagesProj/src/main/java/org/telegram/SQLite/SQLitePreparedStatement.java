@@ -103,7 +103,7 @@ public class SQLitePreparedStatement {
         if (isFinalized) {
             return;
         }
-        if (BuildVars.LOGS_ENABLED) {
+        if (BuildVars.LOGS_ENABLED && query != null) {
             long diff = SystemClock.elapsedRealtime() - startTime;
             if (diff > 500) {
                 FileLog.d("sqlite query " + query + " took " + diff + "ms");

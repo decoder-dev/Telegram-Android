@@ -19418,15 +19418,24 @@ public class MessagesStorage extends BaseController {
     }
 
     public int getChannelPtsSync(long channelId) {
-        CountDownLatch countDownLatch = new CountDownLatch(1);
-        Integer[] pts = new Integer[]{0};
-        storageQueue.postRunnable(() -> {
+        return getChannelPtsBatchSync(Collections.singletonList(channelId)).get(channelId, 0);
+    }
+
+    /** Channel ids are positive, while channel dialog ids in SQLite are negative. */
+    LongSparseIntArray getChannelPtsBatchSync(List<Long> channelIds) {
+        if (channelIds.isEmpty()) {
+            return new LongSparseIntArray();
+        }
+        LongSparseIntArray[] result = new LongSparseIntArray[1];
+        runOnStorageQueueSync(() -> {
+            LongSparseIntArray pts = new LongSparseIntArray(channelIds.size());
             SQLiteCursor cursor = null;
             try {
-                cursor = database.queryFinalized("SELECT pts FROM dialogs WHERE did = " + (-channelId));
-                if (cursor.next()) {
-                    pts[0] = cursor.intValue(0);
+                cursor = database.queryFinalized(ChannelPtsQuery.forChannels(channelIds));
+                while (cursor.next()) {
+                    pts.put(-cursor.longValue(0), cursor.intValue(1));
                 }
+                result[0] = pts;
             } catch (Exception e) {
                 checkSQLException(e);
             } finally {
@@ -19434,47 +19443,21 @@ public class MessagesStorage extends BaseController {
                     cursor.dispose();
                 }
             }
-            try {
-                countDownLatch.countDown();
-            } catch (Exception e) {
-                checkSQLException(e);
-            }
         });
-        try {
-            countDownLatch.await();
-        } catch (Exception e) {
-            checkSQLException(e);
-        }
-        return pts[0];
+        // Do not share a partially populated array after interruption.
+        LongSparseIntArray snapshot = result[0];
+        return snapshot != null ? snapshot : new LongSparseIntArray();
     }
 
     public TLRPC.User getUserSync(long userId) {
-        CountDownLatch countDownLatch = new CountDownLatch(1);
         TLRPC.User[] user = new TLRPC.User[1];
-        storageQueue.postRunnable(() -> {
-            user[0] = getUser(userId);
-            countDownLatch.countDown();
-        });
-        try {
-            countDownLatch.await();
-        } catch (Exception e) {
-            checkSQLException(e);
-        }
+        runOnStorageQueueSync(() -> user[0] = getUser(userId));
         return user[0];
     }
 
     public TLRPC.Chat getChatSync(long chatId) {
-        CountDownLatch countDownLatch = new CountDownLatch(1);
         TLRPC.Chat[] chat = new TLRPC.Chat[1];
-        storageQueue.postRunnable(() -> {
-            chat[0] = getChat(chatId);
-            countDownLatch.countDown();
-        });
-        try {
-            countDownLatch.await();
-        } catch (Exception e) {
-            checkSQLException(e);
-        }
+        runOnStorageQueueSync(() -> chat[0] = getChat(chatId));
         return chat[0];
     }
 
