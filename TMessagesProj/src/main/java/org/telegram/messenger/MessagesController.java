@@ -143,7 +143,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
@@ -4760,19 +4759,13 @@ public class MessagesController extends BaseController implements NotificationCe
     public TLRPC.EncryptedChat getEncryptedChatDB(int chatId, boolean created) {
         TLRPC.EncryptedChat chat = encryptedChats.get(chatId);
         if (chat == null || created && (chat instanceof TLRPC.TL_encryptedChatWaiting || chat instanceof TLRPC.TL_encryptedChatRequested)) {
-            CountDownLatch countDownLatch = new CountDownLatch(1);
-            ArrayList<TLObject> result = new ArrayList<>();
-            getMessagesStorage().getEncryptedChat(chatId, countDownLatch, result);
-            try {
-                countDownLatch.await();
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-            if (result.size() == 2) {
-                chat = (TLRPC.EncryptedChat) result.get(0);
-                TLRPC.User user = (TLRPC.User) result.get(1);
-                putEncryptedChat(chat, false);
-                putUser(user, true);
+            android.util.Pair<TLRPC.EncryptedChat, TLRPC.User> result = getMessagesStorage().getEncryptedChatWithUserSync(chatId);
+            if (result != null && (!created || result.second != null)) {
+                putEncryptedChat(result.first, !created);
+                chat = encryptedChats.get(chatId);
+                if (result.second != null) {
+                    putUser(result.second, true);
+                }
             }
         }
         return chat;

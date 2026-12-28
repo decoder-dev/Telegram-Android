@@ -173,7 +173,6 @@ public final class BananaExtrasSectionActivity extends BananaSettingsFragment {
             }
             if (option == Option.REGEX_MESSAGE_FILTERS_ENABLED) {
                 org.telegram.messenger.banana.FilterStore.get(currentAccount).setEnabled(next);
-                org.telegram.messenger.banana.MessageFilters.settingsChanged(currentAccount);
             }
             if (option == Option.REGEX_MESSAGE_FILTERS_CASE_INSENSITIVE) {
                 org.telegram.messenger.banana.MessageFilters.settingsChanged(currentAccount);

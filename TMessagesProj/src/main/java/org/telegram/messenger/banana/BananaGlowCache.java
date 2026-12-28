@@ -32,7 +32,8 @@ public final class BananaGlowCache {
         if (width <= 0 || height <= 0) return;
         int pad = AndroidUtilities.dp(12);
         // Avatars and reaction pills are small; anything this large is drawn directly, not cached.
-        if (width > MAX_CACHED_SIDE || height > MAX_CACHED_SIDE) {
+        if (width > MAX_CACHED_SIDE || height > MAX_CACHED_SIDE
+                || (width + 2L * pad) * (height + 2L * pad) * 4 > MAX_BYTES) {
             canvas.drawRoundRect(left, top, right, bottom, radius, radius, glow);
             return;
         }

@@ -377,7 +377,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -2962,17 +2961,7 @@ public class ChatActivity extends BaseFragment implements
         if (chatId != 0) {
             currentChat = getMessagesController().getChat(chatId);
             if (currentChat == null) {
-                final CountDownLatch countDownLatch = new CountDownLatch(1);
-                final MessagesStorage messagesStorage = getMessagesStorage();
-                messagesStorage.getStorageQueue().postRunnable(() -> {
-                    currentChat = messagesStorage.getChat(chatId);
-                    countDownLatch.countDown();
-                });
-                try {
-                    countDownLatch.await();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
+                currentChat = getMessagesStorage().getChatSync(chatId);
                 if (currentChat != null) {
                     getMessagesController().putChat(currentChat, true);
                 } else {
@@ -3000,17 +2989,7 @@ public class ChatActivity extends BaseFragment implements
         } else if (userId != 0) {
             currentUser = getMessagesController().getUser(userId);
             if (currentUser == null) {
-                final MessagesStorage messagesStorage = getMessagesStorage();
-                final CountDownLatch countDownLatch = new CountDownLatch(1);
-                messagesStorage.getStorageQueue().postRunnable(() -> {
-                    currentUser = messagesStorage.getUser(userId);
-                    countDownLatch.countDown();
-                });
-                try {
-                    countDownLatch.await();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
+                currentUser = getMessagesStorage().getUserSync(userId);
                 if (currentUser != null) {
                     getMessagesController().putUser(currentUser, true);
                 } else {
@@ -3033,42 +3012,18 @@ public class ChatActivity extends BaseFragment implements
 //                hasQuickReplies = QuickRepliesController.getInstance(currentAccount).hasReplies();
             }
         } else if (encId != 0) {
-            currentEncryptedChat = getMessagesController().getEncryptedChat(encId);
-            final MessagesStorage messagesStorage = getMessagesStorage();
+            // On a cache miss, fetch the encrypted chat and its peer in one storage turn.
+            currentEncryptedChat = getMessagesController().getEncryptedChatDB(encId, false);
             if (currentEncryptedChat == null) {
-                final CountDownLatch countDownLatch = new CountDownLatch(1);
-                messagesStorage.getStorageQueue().postRunnable(() -> {
-                    currentEncryptedChat = messagesStorage.getEncryptedChat(encId);
-                    countDownLatch.countDown();
-                });
-                try {
-                    countDownLatch.await();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-                if (currentEncryptedChat != null) {
-                    getMessagesController().putEncryptedChat(currentEncryptedChat, true);
-                } else {
-                    return false;
-                }
+                return false;
             }
             currentUser = getMessagesController().getUser(currentEncryptedChat.user_id);
             if (currentUser == null) {
-                final CountDownLatch countDownLatch = new CountDownLatch(1);
-                messagesStorage.getStorageQueue().postRunnable(() -> {
-                    currentUser = messagesStorage.getUser(currentEncryptedChat.user_id);
-                    countDownLatch.countDown();
-                });
-                try {
-                    countDownLatch.await();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-                if (currentUser != null) {
-                    getMessagesController().putUser(currentUser, true);
-                } else {
+                currentUser = getMessagesStorage().getUserSync(currentEncryptedChat.user_id);
+                if (currentUser == null) {
                     return false;
                 }
+                getMessagesController().putUser(currentUser, true);
             }
             dialog_id = DialogObject.makeEncryptedDialogId(encId);
             maxMessageId[0] = maxMessageId[1] = Integer.MIN_VALUE;
@@ -12762,9 +12717,9 @@ public class ChatActivity extends BaseFragment implements
                     if (hide) {
                         SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
                         if (pinnedMessageIds.isEmpty()) {
-                            preferences.edit().remove("pin_" + dialog_id).commit();
+                            preferences.edit().remove("pin_" + dialog_id).apply();
                         } else {
-                            preferences.edit().putInt("pin_" + dialog_id, pinnedMessageIds.get(0)).commit();
+                            preferences.edit().putInt("pin_" + dialog_id, pinnedMessageIds.get(0)).apply();
                         }
                         updatePinnedMessageView(true);
                     } else {
@@ -12781,7 +12736,7 @@ public class ChatActivity extends BaseFragment implements
                             () -> {
                                 if (hide) {
                                     SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
-                                    preferences.edit().remove("pin_" + dialog_id).commit();
+                                    preferences.edit().remove("pin_" + dialog_id).apply();
                                     updatePinnedMessageView(true);
                                 } else {
                                     getNotificationCenter().postNotificationName(NotificationCenter.didLoadPinnedMessages, dialog_id, ids, true, objects, null, 0, oldTotalPinnedCount, pinnedEndReached);
@@ -13832,7 +13787,7 @@ public class ChatActivity extends BaseFragment implements
         undoView.showWithAction(dialog_id, UndoView.ACTION_CLEAR, () -> {
             if (!pinnedMessageIds.isEmpty()) {
                 SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
-                preferences.edit().putInt("pin_" + dialog_id, pinnedMessageIds.get(0)).commit();
+                preferences.edit().putInt("pin_" + dialog_id, pinnedMessageIds.get(0)).apply();
                 pinnedMessageIds.clear();
                 pinnedMessageObjects.clear();
                 currentPinnedMessageId = 0;

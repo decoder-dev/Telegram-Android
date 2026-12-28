@@ -559,10 +559,15 @@ public final class BananaConfig {
     static final String BOOKMARK_ENTRIES_KEY = "bananaMessageBookmarkEntries";
 
     private static synchronized void migrateBookmarks(SharedPreferences prefs) {
-        Object legacy = prefs.getAll().get(Option.MESSAGE_BOOKMARKS.key);
-        if (legacy instanceof String) {
+        // getAll() clones every account preference. Only legacy installs ever
+        // stored a string here; an unset key or a boolean needs no migration.
+        try {
+            prefs.getBoolean(Option.MESSAGE_BOOKMARKS.key, false);
+            return;
+        } catch (ClassCastException legacyValue) {
+            String legacy = prefs.getString(Option.MESSAGE_BOOKMARKS.key, null);
             SharedPreferences.Editor editor = prefs.edit().putBoolean(Option.MESSAGE_BOOKMARKS.key, true);
-            if (!prefs.contains(BOOKMARK_ENTRIES_KEY)) editor.putString(BOOKMARK_ENTRIES_KEY, (String) legacy);
+            if (!prefs.contains(BOOKMARK_ENTRIES_KEY)) editor.putString(BOOKMARK_ENTRIES_KEY, legacy);
             editor.apply();
         }
     }

@@ -11579,29 +11579,15 @@ public class MessagesStorage extends BaseController {
         return result[0];
     }
 
-    public void getEncryptedChat(long chatId, CountDownLatch countDownLatch, ArrayList<TLObject> result) {
-        if (countDownLatch == null || result == null) {
-            return;
-        }
-        storageQueue.postRunnable(() -> {
-            try {
-                ArrayList<Long> usersToLoad = new ArrayList<>();
-                ArrayList<TLRPC.EncryptedChat> encryptedChats = new ArrayList<>();
-                getEncryptedChatsInternal("" + chatId, encryptedChats, usersToLoad);
-                if (!encryptedChats.isEmpty() && !usersToLoad.isEmpty()) {
-                    ArrayList<TLRPC.User> users = new ArrayList<>();
-                    getUsersInternal(usersToLoad, users);
-                    if (!users.isEmpty()) {
-                        result.add(encryptedChats.get(0));
-                        result.add(users.get(0));
-                    }
-                }
-            } catch (Exception e) {
-                checkSQLException(e);
-            } finally {
-                countDownLatch.countDown();
+    Pair<TLRPC.EncryptedChat, TLRPC.User> getEncryptedChatWithUserSync(long chatId) {
+        AtomicReference<Pair<TLRPC.EncryptedChat, TLRPC.User>> result = new AtomicReference<>();
+        runOnStorageQueueSync(() -> {
+            TLRPC.EncryptedChat chat = getEncryptedChat(chatId);
+            if (chat != null) {
+                result.set(Pair.create(chat, getUser(chat.user_id)));
             }
         });
+        return result.get();
     }
 
     public void putEncryptedChat(TLRPC.EncryptedChat chat, TLRPC.User user, TLRPC.Dialog dialog) {

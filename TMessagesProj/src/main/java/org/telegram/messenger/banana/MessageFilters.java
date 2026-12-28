@@ -32,7 +32,7 @@ public final class MessageFilters {
     private final Set<String> failedRules = new HashSet<>();
     private long generation, storeGeneration = -1;
     private int transientFailures;
-    private boolean running, notifyPosted;
+    private boolean running, notifyPosted, reloadDialogs;
     private final Runnable drain = this::drain;
     private MessageFilters(FilterStore store) { this.store = store; }
 
@@ -56,12 +56,12 @@ public final class MessageFilters {
             filters.generation++;
             filters.cache.clear(); filters.queue.clear(); filters.failedRules.clear();
             filters.transientFailures = 0;
-            filters.notifyChanged();
+            filters.notifyChanged(false);
         });
     }
     /** Rebinds chat rows and the chat list without discarding verdicts (legacy AyuGram filter results). */
     public static void refreshViews(int account) {
-        AndroidUtilities.runOnUIThread(() -> get(account).notifyChanged());
+        AndroidUtilities.runOnUIThread(() -> get(account).notifyChanged(true));
     }
     public static void addListener(int account, Runnable listener) { get(account).listeners.put(listener, true); }
     public static void removeListener(int account, Runnable listener) {
@@ -105,7 +105,7 @@ public final class MessageFilters {
         if (message == null || message.messageOwner == null || message.getId() <= 0 ||
                 message.messageOwner instanceof TLRPC.TL_messageService || Looper.myLooper() != Looper.getMainLooper()) return Verdict.VISIBLE;
         FilterStore store = FilterStore.get(account);
-        if (!BananaHooks.regexFiltersEnabled(account) || store.rules().rules.isEmpty()) return Verdict.VISIBLE;
+        if (store.rules().rules.isEmpty() || !BananaHooks.regexFiltersEnabled(account)) return Verdict.VISIBLE;
         MessageFilters filters = get(account);
         long dialog = message.getDialogId();
         TLRPC.Chat chat = dialog < 0 ? MessagesController.getInstance(account).getChat(-dialog) : null;
@@ -170,8 +170,18 @@ public final class MessageFilters {
     private void evaluate(ArrayList<Key> batch, boolean[] hidden, ArrayList<FilterRules.Rule> rules, int index, long revision) {
         if (revision != generation || !store.isCurrent()) { finishStale(); return; }
         if (index == rules.size()) {
-            for (int i = 0; i < batch.size(); i++) if (cache.containsKey(batch.get(i))) cache.put(batch.get(i), hidden[i] ? Verdict.HIDDEN : Verdict.VISIBLE);
-            running = false; notifyChanged(); AndroidUtilities.runOnUIThread(drain); return;
+            boolean visibilityChanged = false;
+            for (int i = 0; i < batch.size(); i++) {
+                Key key = batch.get(i);
+                if (!cache.containsKey(key)) continue;
+                Verdict previous = cache.put(key, hidden[i] ? Verdict.HIDDEN : Verdict.VISIBLE);
+                // Pending rows already render as visible in ChatActivity.
+                visibilityChanged |= (previous == Verdict.HIDDEN) != hidden[i];
+            }
+            running = false;
+            if (visibilityChanged) notifyChanged(false);
+            AndroidUtilities.runOnUIThread(drain);
+            return;
         }
         FilterRules.Rule rule = rules.get(index);
         String[] text = new String[batch.size()];
@@ -193,7 +203,7 @@ public final class MessageFilters {
             if (result.status != RegexProtocol.OK) {
                 // Quarantine this rule until the user edits or reapplies settings; never loop on ReDoS.
                 failedRules.add(rule.key()); store.error(result.status); generation++;
-                cache.clear(); queue.clear(); running = false; notifyChanged(); return;
+                cache.clear(); queue.clear(); running = false; notifyChanged(false); return;
             }
             transientFailures = 0;
             for (int i = 0; i < hidden.length; i++) hidden[i] |= rule.reversed != result.matches[i];
@@ -201,14 +211,19 @@ public final class MessageFilters {
         });
     }
     private void finishStale() { running = false; AndroidUtilities.runOnUIThread(drain); }
-    private void notifyChanged() {
+    private void notifyChanged(boolean includeDialogs) {
+        // Only the legacy Ayu filter affects dialog previews. Preserve that request
+        // even when a chat-only notification is already scheduled.
+        reloadDialogs |= includeDialogs;
         if (notifyPosted) return;
         notifyPosted = true;
         AndroidUtilities.runOnUIThread(() -> {
             notifyPosted = false;
+            boolean refreshDialogs = reloadDialogs;
+            reloadDialogs = false;
             if (!store.isCurrent()) return;
             for (Runnable listener : new ArrayList<>(listeners.keySet())) if (listener != null) listener.run();
-            NotificationCenter.getInstance(store.account).postNotificationName(NotificationCenter.dialogsNeedReload);
+            if (refreshDialogs) NotificationCenter.getInstance(store.account).postNotificationName(NotificationCenter.dialogsNeedReload);
         }, 100);
     }
     private static final class Key {
