@@ -4,7 +4,7 @@ import struct
 import tempfile
 import unittest
 import zlib
-from android_qa_evidence import REQUIRED, VARIANTS, REQUIRED_NEW_TESTS, VARIANT_TESTS, png_ok, verify
+from android_qa_evidence import REQUIRED, VARIANTS, REQUIRED_NEW_TESTS, VARIANT_TESTS, VARIANT_TEST_IDS, successful_tests, png_ok, verify
 
 
 def chunk(kind, data):
@@ -21,10 +21,15 @@ class AndroidQaEvidenceTest(unittest.TestCase):
             (root/"screens"/name).write_bytes(PNG)
         (root/"device-info.json").write_text(json.dumps(dict(api=api, page_size=4096)))
         (root/"provenance.json").write_text(json.dumps(dict(commit="a"*40,app_sha256="b"*64,test_sha256="c"*64)))
-        status="".join(f"INSTRUMENTATION_STATUS: test={name}\n" for name in REQUIRED_NEW_TESTS)
-        log=(status+"OK (107 tests)\n" if api<35 else
-             "".join(f"--- settings {variant} ---\n" + "".join(f"INSTRUMENTATION_STATUS: test={name}\n" for name in VARIANT_TESTS) + "OK (2 tests)\n" for variant in sorted(VARIANTS))
-             +"--- remaining tests ---\n"+status+"OK (105 tests)\n")
+        def statuses(ids):
+            return "".join(f"INSTRUMENTATION_STATUS: class={cls}\n"
+                           f"INSTRUMENTATION_STATUS: test={name}\n"
+                           "INSTRUMENTATION_STATUS_CODE: 0\n" for cls,name in ids)
+        remainder={("org.telegram.banana.Fixture",name) for name in REQUIRED_NEW_TESTS-VARIANT_TESTS}
+        remainder.update(("org.telegram.banana.Fixture",f"otherTest{i}") for i in range(105-len(remainder)))
+        log=("".join(f"--- settings {variant} ---\n"+statuses(sorted(VARIANT_TEST_IDS))+"OK (2 tests)\n"
+                     for variant in sorted(VARIANTS))
+             +"--- remaining tests ---\n"+statuses(sorted(remainder))+"OK (105 tests)\n")
         (root/"instrumentation.log").write_text(log)
         (root/"offline-voice.log").write_text("OK (1 test)\n")
 
@@ -42,6 +47,33 @@ class AndroidQaEvidenceTest(unittest.TestCase):
             text=text.replace("INSTRUMENTATION_STATUS: test=officialMessageStylePickerPersistsAndIsAccessibleInEveryPalette\n", "", 1)
             path.write_text(text)
             self.assertTrue(any("variant settings/style" in x for x in verify(root,"a"*40,35)[0]))
+
+    def test_no_duplicate_success_can_replace_missing_real_case(self):
+        for api in (33,34,35,36):
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);self.fixture(root,api)
+                path=root/"instrumentation.log"
+                text=path.read_text().replace("test=otherTest1\n","test=otherTest0\n",1)
+                path.write_text(text)
+                issues,_=verify(root,"a"*40,api)
+                self.assertTrue(any("duplicate instrumentation" in x for x in issues))
+                self.assertTrue(any("107 distinct" in x for x in issues))
+
+    def test_legacy_single_aggregate_cannot_authorize_any_api(self):
+        for api in (33,34,35,36):
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);self.fixture(root,api)
+                (root/"instrumentation.log").write_text("OK (107 tests)\n")
+                self.assertTrue(any("missing or duplicate" in x for x in verify(root,"a"*40,api)[0]))
+
+    def test_successful_status_not_start_or_progress(self):
+        log=("INSTRUMENTATION_STATUS: class=org.telegram.banana.Fixture\n"
+             "INSTRUMENTATION_STATUS: test=notCompleted\nINSTRUMENTATION_STATUS_CODE: 1\n"
+             "INSTRUMENTATION_STATUS: stream=phase checkpoint\nINSTRUMENTATION_STATUS_CODE: 2\n"
+             "INSTRUMENTATION_STATUS: class=org.telegram.banana.Fixture\n"
+             "INSTRUMENTATION_STATUS: test=done\nINSTRUMENTATION_STATUS_CODE: 0\n")
+        self.assertEqual(successful_tests(log),[("org.telegram.banana.Fixture","done")])
+        self.assertEqual(len(REQUIRED),347)
 
     def test_missing_corrupt_stale_wrong_source_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

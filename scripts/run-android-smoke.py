@@ -5,6 +5,7 @@ import io
 import hashlib
 import json
 from pathlib import Path
+from android_qa_evidence import successful_tests, VARIANT_TEST_IDS
 import re
 import shutil
 import subprocess
@@ -231,6 +232,9 @@ def run_instrumentation(classes, *, excluded=None, variant=None):
         command.extend(['-e', 'banana_capture_screenshots', 'false'])
     command.append(RUNNER)
     try:
+        # The previous shard's app process/HWUI context must not survive into the
+        # next actual UI case. Fresh unsigned fixture settings restore locally.
+        run('shell', 'am', 'force-stop', PACKAGE, timeout=30)
         return run(*command, timeout=1200), False
     except SystemExit as error:
         return str(error), True
@@ -241,9 +245,13 @@ def run_instrumentation(classes, *, excluded=None, variant=None):
         return result + f'\nInstrumentation timed out: {error}\n', True
 
 
-def suite_passed(result, failed, *, minimum=1):
-    count = re.search(r'OK \((\d+) tests?\)', result)
-    return not failed and count is not None and int(count.group(1)) >= minimum and 'FAILURES!!!' not in result
+def suite_passed(result, failed, *, expected, variant=False):
+    count = re.findall(r'OK \((\d+) tests?\)', result)
+    passed = successful_tests(result)
+    unique = set(passed)
+    return (not failed and count == [str(expected)] and
+            len(passed) == len(unique) == expected and 'FAILURES!!!' not in result and
+            (unique == VARIANT_TEST_IDS if variant else not unique & VARIANT_TEST_IDS))
 
 
 def record_host_memory(label):
@@ -271,14 +279,9 @@ def record_instrumentation_progress(label, result=None):
 
 
 def run_suite():
-    if device['api'] < 35:
-        record_instrumentation_progress('Starting complete suite')
-        result, failed = run_instrumentation(SUITE)
-        record_instrumentation_progress('Complete suite result', result)
-        return result, not suite_passed(result, failed, minimum=107)
-
-    # Exercise the real shader first in a cold process, then release HWUI state between
-    # locale/palette cases. Retain every case's screenshots in the same output directory.
+    # Exercise each real shader/settings scenario in a fresh process on every
+    # supported API. On API33 the SwiftShader host renderer crashed after 106
+    # tests when opening the final style preview; do not accumulate that state.
     variants = ('en:1', 'en:0', 'en:2', 'en:3', 'ru:0', 'ru:1', 'ru:2', 'ru:3')
     output = []
     for variant in variants:
@@ -289,13 +292,13 @@ def run_suite():
         record_instrumentation_progress(f'Settings {variant} result', result)
         record_host_memory(f'after settings {variant}')
         output.append(f'--- settings {variant} ---\n{result}')
-        if not suite_passed(result, failed, minimum=2):
+        if not suite_passed(result, failed, expected=2, variant=True):
             return '\n'.join(output), True
     record_instrumentation_progress('Starting remaining tests')
     result, failed = run_instrumentation(SUITE, excluded=SETTINGS_TEST)
     record_instrumentation_progress('Remaining tests result', result)
     output.append(f'--- remaining tests ---\n{result}')
-    return '\n'.join(output), not suite_passed(result, failed, minimum=105)
+    return '\n'.join(output), not suite_passed(result, failed, expected=105)
 
 
 logcat_stream_path = args.output_dir / 'logcat-stream.log'

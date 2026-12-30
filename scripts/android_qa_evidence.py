@@ -32,6 +32,27 @@ REQUIRED = ({lang+"-"+theme+suffix+".png" for lang in ("en","ru") for theme in T
             | {f"official135-{lang}-{theme}-style-{style}.png" for lang in ("en","ru") for theme in THEMES for style in ("plain","bubbles")})
 VARIANT_TESTS = {"settingsRenderAndToggleIndependentlyForEachAccount",
                  "officialMessageStylePickerPersistsAndIsAccessibleInEveryPalette"}
+VARIANT_TEST_IDS = {
+    ("org.telegram.banana.BananaSmokeTest", "settingsRenderAndToggleIndependentlyForEachAccount"),
+    ("org.telegram.banana.Official135FeatureTest", "officialMessageStylePickerPersistsAndIsAccessibleInEveryPalette"),
+}
+
+
+def successful_tests(log):
+    """AndroidJUnitRunner raw success status records, not starts or phase messages."""
+    chunks = re.split(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)\s*$", log, flags=re.M)
+    tests = []
+    for body, code in zip(chunks[::2], chunks[1::2]):
+        if code != "0":
+            continue
+        classes = re.findall(r"^INSTRUMENTATION_STATUS: class=([^\r\n]+)$", body, flags=re.M)
+        names = re.findall(r"^INSTRUMENTATION_STATUS: test=([^\r\n]+)$", body, flags=re.M)
+        if len(classes) != 1 or len(names) != 1:
+            # A success without an exact identity is not executable test evidence.
+            return []
+        tests.append((classes[0].strip(), names[0].strip()))
+    return tests
+
 
 
 def sha256(path):
@@ -102,29 +123,35 @@ def verify(root, commit, api, *, require_clean=True):
                                         "INSTRUMENTATION_STATUS_CODE: -2", "INSTRUMENTATION_STATUS_CODE: -3",
                                         "INSTRUMENTATION_STATUS_CODE: -4", "AssumptionViolatedException")):
         issues.append("instrumentation reported failure")
-    actual_test_names = set(re.findall(r"^INSTRUMENTATION_STATUS: test=(\w+)\s*$", log, flags=re.M))
+    # Every API runs the same eight isolated settings/style shards plus the
+    # remainder. Count actual successful class+method identities, never merely
+    # aggregate OK totals or phase markers.
+    chunks=re.split(r"^--- (settings [a-z]+:\d+|remaining tests) ---\s*$",log,flags=re.M)
+    observed=[]
+    all_distinct=set()
+    for name,part in zip(chunks[1::2],chunks[2::2]):
+        totals=re.findall(r"OK \((\d+) tests?\)",part)
+        required=105 if name=="remaining tests" else 2
+        passed=successful_tests(part)
+        unique=set(passed)
+        if (len(totals)!=1 or int(totals[0])!=required or len(passed)!=required or len(unique)!=required):
+            issues.append(f"incomplete or duplicate instrumentation result: {name}")
+        if name.startswith("settings "):
+            if unique!=VARIANT_TEST_IDS:
+                issues.append(f"missing actual variant settings/style tests: {name}")
+        elif unique & VARIANT_TEST_IDS:
+            issues.append("variant tests repeated in remaining tests")
+        all_distinct.update(unique)
+        observed.append(name)
+    expected={"settings "+variant for variant in VARIANTS}|{"remaining tests"}
+    if len(observed)!=len(expected) or set(observed)!=expected:
+        issues.append("missing or duplicate theme/locale or remaining test result")
+    if len(all_distinct)!=107:
+        issues.append("expected exactly 107 distinct successful native test identities")
+    actual_test_names = {name for _, name in all_distinct}
     if REQUIRED_NEW_TESTS - actual_test_names:
-        issues.append("new required runtime regressions not observed: "+", ".join(sorted(REQUIRED_NEW_TESTS-actual_test_names)))
-    if api<35:
-        totals=re.findall(r"OK \((\d+) tests?\)",log)
-        if len(totals)!=1 or int(totals[0])<107:
-            issues.append("incomplete instrumentation suite")
-    else:
-        chunks=re.split(r"^--- (settings [a-z]+:\d+|remaining tests) ---\s*$",log,flags=re.M)
-        observed=[]
-        for name,part in zip(chunks[1::2],chunks[2::2]):
-            totals=re.findall(r"OK \((\d+) tests?\)",part)
-            required=105 if name=="remaining tests" else 2
-            if len(totals)!=1 or int(totals[0])<required:
-                issues.append(f"incomplete instrumentation result: {name}")
-            if name.startswith("settings "):
-                seen = set(re.findall(r"^INSTRUMENTATION_STATUS: test=(\w+)\s*$", part, flags=re.M))
-                if VARIANT_TESTS-seen:
-                    issues.append(f"missing actual variant settings/style tests: {name}")
-            observed.append(name)
-        expected={"settings "+variant for variant in VARIANTS}|{"remaining tests"}
-        if len(observed)!=len(expected) or set(observed)!=expected:
-            issues.append("missing or duplicate theme/locale or remaining test result")
+        issues.append("new required runtime regressions not observed: "+
+                      ", ".join(sorted(REQUIRED_NEW_TESTS-actual_test_names)))
     voice=read("offline-voice.log")
     if "OK (1 test)" not in voice or "FAILURES!!!" in voice:
         issues.append("offline voice decoding/recognition absent or failed")

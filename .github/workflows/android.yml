@@ -222,7 +222,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu ${{ matrix.api >= 35 && 'lavapipe' || 'swiftshader' }} -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
           script: bash scripts/run-android-smoke-ci.sh --serial emulator-5554 --voice-probe --expected-api ${{ matrix.api }} --expected-page-size 4096
       - name: Verify exact-source offline UI evidence
         run: python3 scripts/android_qa_evidence.py build/banana-smoke --commit "$GITHUB_SHA" --api ${{ matrix.api }}
