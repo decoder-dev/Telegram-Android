@@ -38,6 +38,24 @@ public class MessageStyleContrastTest {
     }
 
     @Test
+    public void translucentThemeRolesUseTheirActualCompositedSurfaces() {
+        int white = 0xffffffff;
+        int lightPill = MessageStyleContrast.compositeOver(0x19000000, white);
+        assertEquals(0xffe6e6e6, lightPill);
+        assertEquals(0xff000000, MessageStyleContrast.selectedText(white, lightPill));
+        int darkPill = MessageStyleContrast.compositeOver(0x19ffffff, 0xff000000);
+        assertEquals(0xff191919, darkPill);
+        assertEquals(white, MessageStyleContrast.selectedText(0xff000000, darkPill));
+        int actualGray = MessageStyleContrast.compositeOver(0xf0000000, white);
+        assertEquals(actualGray, MessageStyleContrast.readableInk(0xf0000000, 4.5, white));
+        int actualCard = MessageStyleContrast.compositeOver(0x40808080, white);
+        int actualBubble = MessageStyleContrast.compositeOver(0x80ffffff, actualCard);
+        int icon = MessageStyleContrast.readableInk(0x50707070, 3.2, actualCard, actualBubble);
+        assertTrue(BananaPalette.contrast(icon, actualCard) >= 3.0);
+        assertTrue(BananaPalette.contrast(icon, actualBubble) >= 3.0);
+    }
+
+    @Test
     public void previewInkMeetsThreeAcrossAdjacentSurfaces() {
         int[] light = {0xffffffff, 0xffedf5fc, 0xffdfeaf6};
         int[] dark = {0xff000000, 0xff28343f, 0xff344858};

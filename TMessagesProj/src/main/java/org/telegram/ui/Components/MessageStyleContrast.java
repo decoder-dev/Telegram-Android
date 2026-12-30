@@ -10,6 +10,20 @@ public final class MessageStyleContrast {
         return color | 0xff000000;
     }
 
+    /**
+     * The actual opaque color seen when a translucent theme role is drawn on
+     * an opaque surface. Integer source-over matches AndroidX ColorUtils.
+     */
+    public static int compositeOver(int foreground, int background) {
+        final int alpha = foreground >>> 24;
+        if (alpha == 255) return foreground;
+        final int inverse = 255 - alpha;
+        final int red = (((foreground >> 16) & 255) * alpha + ((background >> 16) & 255) * inverse) / 255;
+        final int green = (((foreground >> 8) & 255) * alpha + ((background >> 8) & 255) * inverse) / 255;
+        final int blue = ((foreground & 255) * alpha + (background & 255) * inverse) / 255;
+        return 0xff000000 | red << 16 | green << 8 | blue;
+    }
+
     private static double worstContrast(int color, int... surfaces) {
         double contrast = Double.POSITIVE_INFINITY;
         for (int surface : surfaces) {
@@ -25,7 +39,9 @@ public final class MessageStyleContrast {
 
     /** Use the palette's on-accent color when legible, otherwise the stronger opaque ink. */
     public static int selectedText(int preferred, int accent) {
-        return worstContrast(preferred, accent) >= 4.5 ? opaque(preferred) : strongest(accent);
+        // accent is the *drawn* pill fill, composited by the caller onto the row.
+        preferred = compositeOver(preferred, accent);
+        return worstContrast(preferred, accent) >= 4.5 ? preferred : strongest(accent);
     }
 
     /**
@@ -34,7 +50,10 @@ public final class MessageStyleContrast {
      * Called on actual palette changes, never from per-frame pixel sampling.
      */
     public static int readableInk(int preferred, double minimum, int... surfaces) {
-        preferred = opaque(preferred);
+        if (surfaces.length == 0) throw new IllegalArgumentException("At least one actual surface is required");
+        // Use the preferred role's actual visual color on its primary surface,
+        // then choose one opaque ink that also works on adjacent surfaces.
+        preferred = compositeOver(preferred, surfaces[0]);
         if (worstContrast(preferred, surfaces) >= minimum) {
             return preferred;
         }

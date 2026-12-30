@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.os.Handler;
@@ -246,8 +248,9 @@ public class Official135FeatureTest {
     }
 
     private static void requireContrast(String role,int foreground,int background,double minimum) {
-        double ratio=ColorUtils.calculateContrast(ColorUtils.setAlphaComponent(foreground,255),
-                ColorUtils.setAlphaComponent(background,255));
+        assertEquals(role+" ink must be the actual opaque draw color",255,Color.alpha(foreground));
+        assertEquals(role+" surface must be the actual opaque draw color",255,Color.alpha(background));
+        double ratio=ColorUtils.calculateContrast(foreground,background);
         assertTrue(role+" contrast was "+ratio+" < "+minimum,ratio>=minimum);
     }
 
@@ -259,7 +262,9 @@ public class Official135FeatureTest {
             assertTrue("Real picker drew its palette",reflected(type,"colorsReady").getBoolean(picker));
             int accent=reflected(type,"paletteAccent").getInt(picker);
             int background=reflected(type,"paletteBackground").getInt(picker);
-            requireContrast("Selected pill text",reflected(type,"selectedLabelInk").getInt(picker),accent,4.5);
+            int fill=reflected(type,"pillFill").getInt(picker);
+            assertEquals("Contrast must use the actual composited pill fill",ColorUtils.compositeColors(accent,background),fill);
+            requireContrast("Selected pill text",reflected(type,"selectedLabelInk").getInt(picker),fill,4.5);
             requireContrast("Unselected label",reflected(type,"labelInk").getInt(picker),background,4.5);
             requireContrast("Selected card outline",reflected(type,"selectedRingInk").getInt(picker),background,3.0);
             int[] ink=(int[])reflected(type,"cardInks").get(picker);
@@ -288,6 +293,44 @@ public class Official135FeatureTest {
         } catch(IllegalAccessException error) {
             throw new AssertionError(error);
         }
+    }
+
+    /** Local actual View draw for the custom-alpha edge case, not screenshot evidence. */
+    private static void assertTranslucentStylePalette(Context context) {
+        final int alphaAccent=0x19000000;
+        MessageStylePickerView picker=new MessageStylePickerView(context,key->{
+            if(key==Theme.key_windowBackgroundWhite)return Color.WHITE;
+            if(key==Theme.key_featuredStickers_addButton)return alphaAccent;
+            if(key==Theme.key_featuredStickers_buttonText)return Color.WHITE;
+            if(key==Theme.key_windowBackgroundWhiteGrayText2)return 0x80606060;
+            if(key==Theme.key_switchTrack)return 0x40606060;
+            return Theme.getColor(key);
+        });
+        picker.measure(View.MeasureSpec.makeMeasureSpec(600,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        picker.layout(0,0,picker.getMeasuredWidth(),picker.getMeasuredHeight());
+        Bitmap image=Bitmap.createBitmap(picker.getWidth(),picker.getHeight(),Bitmap.Config.ARGB_8888);
+        try {
+            image.eraseColor(Color.WHITE);
+            picker.draw(new Canvas(image));
+            Class<?> type=MessageStylePickerView.class;
+            int fill=reflected(type,"pillFill").getInt(picker);
+            int ink=reflected(type,"selectedLabelInk").getInt(picker);
+            assertEquals(ColorUtils.compositeColors(alphaAccent,Color.WHITE),fill);
+            assertEquals("Dark translucent accent is visually light over white",Color.BLACK,ink);
+            requireContrast("Custom translucent selected pill",ink,fill,4.5);
+            int[] glyph=(int[])reflected(type,"cardInks").get(picker);
+            int[] plain=(int[])reflected(type,"plainAreas").get(picker);
+            int[] card=(int[])reflected(type,"bubbleAreas").get(picker);
+            int[] bubble=(int[])reflected(type,"bubbleFills").get(picker);
+            for(int state=0;state<2;state++) {
+                requireContrast("Custom translucent plain preview",glyph[state],plain[state],3.0);
+                requireContrast("Custom translucent card avatar",glyph[state],card[state],3.0);
+                requireContrast("Custom translucent bubble line",glyph[state],bubble[state],3.0);
+            }
+        } catch(IllegalAccessException error) {
+            throw new AssertionError(error);
+        } finally {image.recycle();}
     }
 
     private static void tapStyle(Instrumentation i,MessageStylePickerView picker,int style) {
@@ -338,6 +381,7 @@ public class Official135FeatureTest {
         phase(i,"open-host begin");
         LaunchActivity host=openHost(i);
         phase(i,"open-host ready");
+        onMain("actual translucent style fixture",()->assertTranslucentStylePalette(i.getTargetContext()));
         int original=SharedConfig.getMessageStyle();
         Theme.ThemeInfo originalTheme=Theme.getActiveTheme();
         LocaleController.LocaleInfo originalLocale=LocaleController.getInstance().getCurrentLocaleInfo();

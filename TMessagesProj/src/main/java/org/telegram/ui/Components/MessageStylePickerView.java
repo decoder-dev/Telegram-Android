@@ -65,7 +65,7 @@ public class MessageStylePickerView extends View {
     // Palette values change on a theme update, not on ordinary animation frames.
     private boolean colorsReady;
     private int paletteBackground, paletteAccent, paletteGray, paletteNeutral, paletteLabel, paletteOnAccent;
-    private int labelInk, selectedLabelInk, selectedRingInk;
+    private int labelInk, selectedLabelInk, selectedRingInk, pillFill;
     private final int[] plainAreas = new int[2], bubbleAreas = new int[2], bubbleFills = new int[2], cardInks = new int[2];
 
 
@@ -182,8 +182,11 @@ public class MessageStylePickerView extends View {
         paletteNeutral = neutral;
         paletteLabel = label;
         paletteOnAccent = onAccent;
+        // Custom .attheme accents may be translucent. The row itself is
+        // opaque; normalize only these local draw colors, never theme storage.
+        pillFill = MessageStyleContrast.compositeOver(accent, background);
         labelInk = MessageStyleContrast.readableInk(label, 4.5, background);
-        selectedLabelInk = MessageStyleContrast.selectedText(onAccent, accent);
+        selectedLabelInk = MessageStyleContrast.selectedText(onAccent, pillFill);
         final boolean dark = AndroidUtilities.computePerceivedBrightness(background) < .5f;
         for (int i = 0; i < 2; i++) {
             final int source = i == 0 ? (dark ? neutral : gray) : accent;
@@ -198,6 +201,11 @@ public class MessageStylePickerView extends View {
                 bubbleFills[i] = background;
                 cardInks[i] = ColorUtils.blendARGB(background, source, i == 0 ? .50f : .62f);
             }
+            // Card areas sit on the row; bubble fills sit on their actual
+            // card area. Compare the visible colors, not opaque raw ARGB.
+            plainAreas[i] = MessageStyleContrast.compositeOver(plainAreas[i], background);
+            bubbleAreas[i] = MessageStyleContrast.compositeOver(bubbleAreas[i], background);
+            bubbleFills[i] = MessageStyleContrast.compositeOver(bubbleFills[i], bubbleAreas[i]);
             // A small margin above 3:1 covers channel rounding while the two
             // same-polarity palette endpoints animate between states.
             cardInks[i] = MessageStyleContrast.readableInk(cardInks[i], 3.2,
@@ -240,7 +248,7 @@ public class MessageStylePickerView extends View {
         }
 
         rect.set(pillX, labelY, pillX + pillW, labelY + pillHeight);
-        paint.setColor(paletteAccent);
+        paint.setColor(pillFill);
         canvas.drawRoundRect(rect, pillHeight / 2f, pillHeight / 2f, paint);
         canvas.save();
         path.rewind();

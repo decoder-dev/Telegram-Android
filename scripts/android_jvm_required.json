@@ -357,7 +357,8 @@
     "alreadyReadableThemeRolesRemainUnchanged",
     "headingAndHelpUseMinimalReadableAdjustment",
     "measuredClassicPillColorsUseLegibleInk",
-    "previewInkMeetsThreeAcrossAdjacentSurfaces"
+    "previewInkMeetsThreeAcrossAdjacentSurfaces",
+    "translucentThemeRolesUseTheirActualCompositedSurfaces"
   ],
   "org.telegram.ui.Components.blur3.drawable.GlassRimTest": [
     "aRingThatFollowsTheLightIsAHighlightToo",
