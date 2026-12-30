@@ -26,7 +26,7 @@ Extras → Values and marks → Appearance → Display refresh rate offers Syste
 
 ## Development setup
 
-The toolchain is **JDK 17**, **Android SDK / build tools 36**, **NDK 27.2.12479018** and the included **Gradle 8.13** wrapper.
+The toolchain is **JDK 17**, **Android SDK / build tools 36**, **NDK 27.2.12479018** and the included **Gradle 9.9.2** wrapper.
 
 ```sh
 git clone https://github.com/decoder-dev/Telegram-Android.git BananaGram
