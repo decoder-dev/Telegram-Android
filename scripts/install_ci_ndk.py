@@ -28,7 +28,7 @@ def provision(sdk_root, run=subprocess.run, sleep=time.sleep, validate=sdk_ndk):
         # validation as the SDK tooling; never let an implicit Gradle download retry.
         try:
             result = run(["sdkmanager", f"--sdk_root={sdk_root}", "--install", f"ndk;{NDK_VERSION}"],
-                         check=False, timeout=900)
+                         check=False, timeout=480)
             if result.returncode == 0 and verified():
                 return
         except (OSError, subprocess.TimeoutExpired):

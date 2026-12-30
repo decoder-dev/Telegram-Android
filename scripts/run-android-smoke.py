@@ -261,9 +261,20 @@ def record_host_memory(label):
         print('\n'.join(processes.stdout.splitlines()[:8]), file=report)
 
 
+def record_instrumentation_progress(label, result=None):
+    # Partial diagnostics only; acceptance still requires instrumentation.log and every
+    # exact screenshot/voice record. Keep completed shards if the outer CI deadline expires.
+    with (args.output_dir / 'instrumentation-progress.log').open('a') as report:
+        print(f'--- {label} ---', file=report)
+        if result is not None:
+            print(result, file=report)
+
+
 def run_suite():
     if device['api'] < 35:
+        record_instrumentation_progress('Starting complete suite')
         result, failed = run_instrumentation(SUITE)
+        record_instrumentation_progress('Complete suite result', result)
         return result, not suite_passed(result, failed, minimum=107)
 
     # Exercise the real shader first in a cold process, then release HWUI state between
@@ -273,12 +284,16 @@ def run_suite():
     for variant in variants:
         print(f'Running settings variant {variant}', flush=True)
         record_host_memory(f'before settings {variant}')
+        record_instrumentation_progress(f'Starting settings {variant}')
         result, failed = run_instrumentation(SETTINGS_TEST, variant=variant)
+        record_instrumentation_progress(f'Settings {variant} result', result)
         record_host_memory(f'after settings {variant}')
         output.append(f'--- settings {variant} ---\n{result}')
         if not suite_passed(result, failed, minimum=2):
             return '\n'.join(output), True
+    record_instrumentation_progress('Starting remaining tests')
     result, failed = run_instrumentation(SUITE, excluded=SETTINGS_TEST)
+    record_instrumentation_progress('Remaining tests result', result)
     output.append(f'--- remaining tests ---\n{result}')
     return '\n'.join(output), not suite_passed(result, failed, minimum=105)
 

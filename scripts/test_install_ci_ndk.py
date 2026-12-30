@@ -36,7 +36,7 @@ class InstallCiNdkTest(unittest.TestCase):
         self.assertEqual(validate.call_count, 4)
 
     def test_install_timeout_is_bounded(self):
-        run = Mock(side_effect=subprocess.TimeoutExpired("sdkmanager", 900))
+        run = Mock(side_effect=subprocess.TimeoutExpired("sdkmanager", 480))
         with self.assertRaises(ValueError):
             provision(Path("/sdk"), run, Mock(), Mock(side_effect=ValueError("missing")))
         self.assertEqual(run.call_count, 3)

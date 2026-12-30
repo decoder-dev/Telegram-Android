@@ -33,7 +33,7 @@ jobs:
     if: inputs.diagnostic_run == ''
     name: Android compilation and policy tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,8 +96,10 @@ jobs:
       matrix:
         api: [33, 34, 35, 36]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 105
     steps:
+      - name: Start bounded smoke job budget
+        run: printf 'BANANA_SMOKE_STARTED_EPOCH=%s\n' "$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
@@ -122,12 +124,15 @@ jobs:
       - name: Enable emulator acceleration for this runner
         run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
       - name: Build development APK and instrumentation
+        timeout-minutes: 35
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           CMAKE_BUILD_PARALLEL_LEVEL: '2'
         run: python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.workers.max=2 -Pandroid.injected.build.abi=x86_64 :TMessagesProj_AppStandalone:assembleAfatDebug :TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest
       - name: Check a fresh emulator without signing in
+        id: offline_ui
+        timeout-minutes: 75
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api }}
@@ -136,11 +141,11 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu ${{ matrix.api >= 35 && 'lavapipe' || 'swiftshader' }} -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
-          script: python3 scripts/run-android-smoke.py --serial emulator-5554 --voice-probe --expected-api ${{ matrix.api }} --expected-page-size 4096
+          script: bash scripts/run-android-smoke-ci.sh --serial emulator-5554 --voice-probe --expected-api ${{ matrix.api }} --expected-page-size 4096
       - name: Verify exact-source offline UI evidence
         run: python3 scripts/android_qa_evidence.py build/banana-smoke --commit "$GITHUB_SHA" --api ${{ matrix.api }}
       - name: Record emulator host diagnostics
-        if: failure()
+        if: always() && (failure() || steps.offline_ui.outcome != 'success')
         run: |
           mkdir -p build/banana-smoke
           sudo dmesg --ctime > build/banana-smoke/host-kernel.log
