@@ -17,6 +17,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.core.graphics.ColorUtils;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Test;
@@ -37,6 +38,8 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.MessageStylePickerView;
+import org.telegram.ui.Cells.HeaderCell;
+import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.SecurityCodeChatHiddenActivity;
@@ -242,6 +245,51 @@ public class Official135FeatureTest {
                 MessagesController.getGlobalMainSettings().getBoolean("compactMode",false)==(style==SharedConfig.MESSAGE_STYLE_PLAIN);
     }
 
+    private static void requireContrast(String role,int foreground,int background,double minimum) {
+        double ratio=ColorUtils.calculateContrast(ColorUtils.setAlphaComponent(foreground,255),
+                ColorUtils.setAlphaComponent(background,255));
+        assertTrue(role+" contrast was "+ratio+" < "+minimum,ratio>=minimum);
+    }
+
+    /** Inspect the actual colors used by the rendered picker and its visible native rows. */
+    private static void assertStyleRowContrast(MessageStylePickerView picker, RecyclerListView list,
+                                               ThemeActivity screen, int style) {
+        try {
+            Class<?> type=MessageStylePickerView.class;
+            assertTrue("Real picker drew its palette",reflected(type,"colorsReady").getBoolean(picker));
+            int accent=reflected(type,"paletteAccent").getInt(picker);
+            int background=reflected(type,"paletteBackground").getInt(picker);
+            requireContrast("Selected pill text",reflected(type,"selectedLabelInk").getInt(picker),accent,4.5);
+            requireContrast("Unselected label",reflected(type,"labelInk").getInt(picker),background,4.5);
+            requireContrast("Selected card outline",reflected(type,"selectedRingInk").getInt(picker),background,3.0);
+            int[] ink=(int[])reflected(type,"cardInks").get(picker);
+            int[] plain=(int[])reflected(type,"plainAreas").get(picker);
+            int[] card=(int[])reflected(type,"bubbleAreas").get(picker);
+            int[] bubble=(int[])reflected(type,"bubbleFills").get(picker);
+            for(int state=0;state<2;state++) {
+                requireContrast("Plain preview icon",ink[state],plain[state],3.0);
+                requireContrast("Bubble preview avatar",ink[state],card[state],3.0);
+                requireContrast("Bubble preview line",ink[state],bubble[state],3.0);
+            }
+            int headerRow=reflected(ThemeActivity.class,"messageStyleHeaderRow").getInt(screen);
+            int infoRow=reflected(ThemeActivity.class,"messageStyleInfoRow").getInt(screen);
+            View headerView=list.findViewByPosition(headerRow), infoView=list.findViewByPosition(infoRow);
+            assertTrue("Actual style heading must be visible",headerView instanceof HeaderCell && headerView.isShown());
+            assertTrue("Actual help text must be visible",infoView instanceof TextInfoPrivacyCell && infoView.isShown());
+            HeaderCell header=(HeaderCell)headerView;
+            TextInfoPrivacyCell info=(TextInfoPrivacyCell)infoView;
+            assertEquals(LocaleController.getString(R.string.MessageStyle),header.getTextView().getText().toString());
+            assertEquals(LocaleController.getString(style==SharedConfig.MESSAGE_STYLE_PLAIN
+                    ? R.string.MessageStylePlainInfo:R.string.MessageStyleBubblesInfo),info.getTextView().getText().toString());
+            requireContrast("Localized style heading",header.getTextView().getCurrentTextColor(),
+                    Theme.getColor(Theme.key_windowBackgroundWhite),4.5);
+            requireContrast("Localized style help",info.getTextView().getCurrentTextColor(),
+                    Theme.getColor(Theme.key_windowBackgroundGray),4.5);
+        } catch(IllegalAccessException error) {
+            throw new AssertionError(error);
+        }
+    }
+
     private static void tapStyle(Instrumentation i,MessageStylePickerView picker,int style) {
         final float[] pt=new float[2];
         onMain("physical card geometry",()->{
@@ -375,6 +423,7 @@ public class Official135FeatureTest {
                             step+" settled state after rendered frame");
                     onMain("main UI operation",()->{
                         MessageStylePickerView picker=findPicker(listRef.get(),rowRef.get());assertNotNull(picker);
+                        assertStyleRowContrast(picker,listRef.get(),screen,style);
                         AccessibilityNodeInfo node=picker.createAccessibilityNodeInfo();
                         try {
                             assertTrue("Style picker must be actionable with accessibility",node.isClickable());

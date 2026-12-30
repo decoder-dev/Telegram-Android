@@ -105,6 +105,7 @@ import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.MessageStylePickerView;
+import org.telegram.ui.Components.MessageStyleContrast;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.PermissionRequest;
 import org.telegram.ui.Components.RLottieDrawable;
@@ -801,6 +802,22 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         return getString(messageStyle == SharedConfig.MESSAGE_STYLE_PLAIN ? R.string.MessageStylePlainInfo : R.string.MessageStyleBubblesInfo);
     }
 
+    // A separate cell type avoids carrying the corrected style heading color
+    // into any recycled, unrelated settings header.
+    private static class MessageStyleHeaderCell extends HeaderCell implements Theme.Colorable {
+        MessageStyleHeaderCell(Context context) {
+            super(context);
+            ThemeBind.clear(getTextView());
+            updateColors();
+        }
+
+        @Override
+        public void updateColors() {
+            setTextColor(MessageStyleContrast.readableInk(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader),
+                    4.6, Theme.getColor(Theme.key_windowBackgroundWhite)));
+        }
+    }
+
     // [STYLE-PICKER] the footer under the picker: the old text fades out, the new one in, the height eases between them
     private static class MessageStyleInfoCell extends TextInfoPrivacyCell {
         private android.text.Layout oldLayout;
@@ -808,9 +825,26 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         private int heightFrom = -1;
         private float progress = 1f;
         private ValueAnimator animator;
+        private boolean readableColorSet;
+        private int readableColor;
 
         MessageStyleInfoCell(Context context) {
             super(context);
+            updateColors();
+        }
+
+        @Override
+        public void updateColors() {
+            super.updateColors();
+            // This footer is drawn on the settings gray surface, not the
+            // picker's white row. Keep the secondary theme ink when readable.
+            final int ink = MessageStyleContrast.readableInk(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText4),
+                    4.6, Theme.getColor(Theme.key_windowBackgroundGray));
+            if (!readableColorSet || readableColor != ink) {
+                readableColorSet = true;
+                readableColor = ink;
+                setTextColor(ink);
+            }
         }
 
         void setStyleText(CharSequence text, boolean animated) {
@@ -2496,6 +2530,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         private final static int TYPE_CHOOSE_COLOR = 21;
         private final static int TYPE_MESSAGE_STYLE = 22; // [STYLE-PICKER]
         private final static int TYPE_MESSAGE_STYLE_INFO = 23;
+        private final static int TYPE_MESSAGE_STYLE_HEADER = 24;
 
         private Context mContext;
         private boolean first = true;
@@ -2676,6 +2711,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     break;
                 case TYPE_HEADER:
                     view = new HeaderCell(mContext);
+                    break;
+                case TYPE_MESSAGE_STYLE_HEADER:
+                    view = new MessageStyleHeaderCell(mContext);
                     break;
                 case TYPE_BRIGHTNESS:
                     view = new ThemedBrightnessControlCell(mContext, BrightnessControlCell.TYPE_DEFAULT) {
@@ -3032,11 +3070,12 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         headerCell.setText(getString("OtherSettings", R.string.OtherSettings));
                     } else if (position == mediaSoundHeaderRow) {
                         headerCell.setText(getString("MediaAndSoundSettings", R.string.MediaAndSoundSettings));
-                    } else if (position == messageStyleHeaderRow) { // [STYLE-PICKER]
-                        headerCell.setText(getString(R.string.MessageStyle));
                     }
                     break;
                 }
+                case TYPE_MESSAGE_STYLE_HEADER:
+                    ((MessageStyleHeaderCell) holder.itemView).setText(getString(R.string.MessageStyle));
+                    break;
                 case TYPE_BRIGHTNESS: {
                     BrightnessControlCell cell = (BrightnessControlCell) holder.itemView;
                     cell.setProgress(Theme.autoNightBrighnessThreshold);
@@ -3201,8 +3240,10 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     position == settingsRow || position == themeHeaderRow || position == textSizeHeaderRow ||
                     position == chatListHeaderRow || position == bubbleRadiusHeaderRow || position == swipeGestureHeaderRow ||
                     position == selectThemeHeaderRow || position == appIconHeaderRow || position == mediaSoundHeaderRow ||
-                    position == otherHeaderRow || position == messageStyleHeaderRow) {
+                    position == otherHeaderRow) {
                 return TYPE_HEADER;
+            } else if (position == messageStyleHeaderRow) {
+                return TYPE_MESSAGE_STYLE_HEADER;
             } else if (position == automaticBrightnessRow) {
                 return TYPE_BRIGHTNESS;
             } else if (position == scheduleLocationRow || position == sendByEnterRow ||

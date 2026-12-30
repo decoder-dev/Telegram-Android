@@ -353,6 +353,12 @@
     "username",
     "users"
   ],
+  "org.telegram.ui.Components.MessageStyleContrastTest": [
+    "alreadyReadableThemeRolesRemainUnchanged",
+    "headingAndHelpUseMinimalReadableAdjustment",
+    "measuredClassicPillColorsUseLegibleInk",
+    "previewInkMeetsThreeAcrossAdjacentSurfaces"
+  ],
   "org.telegram.ui.Components.blur3.drawable.GlassRimTest": [
     "aRingThatFollowsTheLightIsAHighlightToo",
     "highlightsOffDropsTheCrescentsButKeepsAnEvenOutline",

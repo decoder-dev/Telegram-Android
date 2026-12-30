@@ -62,6 +62,12 @@ public class MessageStylePickerView extends View {
     private float progress = 1f;
     private ValueAnimator animator;
     private int pressedIndex = -1;
+    // Palette values change on a theme update, not on ordinary animation frames.
+    private boolean colorsReady;
+    private int paletteBackground, paletteAccent, paletteGray, paletteNeutral, paletteLabel, paletteOnAccent;
+    private int labelInk, selectedLabelInk, selectedRingInk;
+    private final int[] plainAreas = new int[2], bubbleAreas = new int[2], bubbleFills = new int[2], cardInks = new int[2];
+
 
     public MessageStylePickerView(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -158,18 +164,57 @@ public class MessageStylePickerView extends View {
         return Theme.getColor(key, resourcesProvider);
     }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
+    private void prepareColors() {
         final int background = color(Theme.key_windowBackgroundWhite);
         final int accent = color(Theme.key_featuredStickers_addButton);
         final int gray = color(Theme.key_windowBackgroundWhiteGrayText2);
+        final int neutral = color(Theme.key_switchTrack);
+        final int label = color(Theme.key_windowBackgroundWhiteBlackText);
+        final int onAccent = color(Theme.key_featuredStickers_buttonText);
+        if (colorsReady && background == paletteBackground && accent == paletteAccent && gray == paletteGray
+                && neutral == paletteNeutral && label == paletteLabel && onAccent == paletteOnAccent) {
+            return;
+        }
+        colorsReady = true;
+        paletteBackground = background;
+        paletteAccent = accent;
+        paletteGray = gray;
+        paletteNeutral = neutral;
+        paletteLabel = label;
+        paletteOnAccent = onAccent;
+        labelInk = MessageStyleContrast.readableInk(label, 4.5, background);
+        selectedLabelInk = MessageStyleContrast.selectedText(onAccent, accent);
         final boolean dark = AndroidUtilities.computePerceivedBrightness(background) < .5f;
+        for (int i = 0; i < 2; i++) {
+            final int source = i == 0 ? (dark ? neutral : gray) : accent;
+            if (dark) {
+                plainAreas[i] = ColorUtils.blendARGB(background, source, i == 0 ? .12f : .14f);
+                bubbleAreas[i] = ColorUtils.blendARGB(background, source, i == 0 ? .20f : .24f);
+                bubbleFills[i] = ColorUtils.blendARGB(background, source, i == 0 ? .32f : .40f);
+                cardInks[i] = ColorUtils.blendARGB(background, source, i == 0 ? .62f : .88f);
+            } else {
+                plainAreas[i] = ColorUtils.blendARGB(background, source, i == 0 ? .06f : .08f);
+                bubbleAreas[i] = ColorUtils.blendARGB(background, source, i == 0 ? .16f : .22f);
+                bubbleFills[i] = background;
+                cardInks[i] = ColorUtils.blendARGB(background, source, i == 0 ? .50f : .62f);
+            }
+            // A small margin above 3:1 covers channel rounding while the two
+            // same-polarity palette endpoints animate between states.
+            cardInks[i] = MessageStyleContrast.readableInk(cardInks[i], 3.2,
+                    plainAreas[i], bubbleAreas[i], bubbleFills[i]);
+        }
+        selectedRingInk = MessageStyleContrast.readableInk(accent, 3.0,
+                background, plainAreas[1], bubbleAreas[1]);
+    }
 
+    @Override
+    protected void onDraw(Canvas canvas) {
+        prepareColors();
         for (int i = 0; i < COUNT; i++) {
             final float target = i == selected ? 1f : 0f;
             final float t = progress >= 1f ? target : lerp(tintFrom[i], target, CURVE.getInterpolation(selectorProgress()));
             tint[i] = t;
-            drawCard(canvas, i, t, i == selected && progress < 1f ? progress * TOTAL : -1f, background, accent, gray, dark);
+            drawCard(canvas, i, t, i == selected && progress < 1f ? progress * TOTAL : -1f);
         }
 
         for (int i = 0; i < COUNT; i++) {
@@ -189,19 +234,19 @@ public class MessageStylePickerView extends View {
         }
 
         final float baseline = labelY + pillHeight / 2f - (textPaint.descent() + textPaint.ascent()) / 2f;
-        textPaint.setColor(color(Theme.key_windowBackgroundWhiteBlackText));
+        textPaint.setColor(labelInk);
         for (int i = 0; i < COUNT; i++) {
             canvas.drawText(labels[i], cards[i].centerX() - labelWidths[i] / 2f, baseline, textPaint);
         }
 
         rect.set(pillX, labelY, pillX + pillW, labelY + pillHeight);
-        paint.setColor(accent);
+        paint.setColor(paletteAccent);
         canvas.drawRoundRect(rect, pillHeight / 2f, pillHeight / 2f, paint);
         canvas.save();
         path.rewind();
         path.addRoundRect(rect, pillHeight / 2f, pillHeight / 2f, Path.Direction.CW);
         canvas.clipPath(path);
-        textPaint.setColor(color(Theme.key_featuredStickers_buttonText));
+        textPaint.setColor(selectedLabelInk);
         for (int i = 0; i < COUNT; i++) {
             canvas.drawText(labels[i], cards[i].centerX() - labelWidths[i] / 2f, baseline, textPaint);
         }
@@ -212,27 +257,18 @@ public class MessageStylePickerView extends View {
         }
     }
 
-    private void drawCard(Canvas canvas, int index, float t, float elapsed, int background, int accent, int gray, boolean dark) {
+    private void drawCard(Canvas canvas, int index, float t, float elapsed) {
         final RectF card = cards[index];
         final float w = card.width(), h = card.height();
         final float r = dp(12);
 
-        final int plainArea, bubbleArea, bubble, ink;
-        if (dark) {
-            final int neutral = color(Theme.key_switchTrack);
-            plainArea = ColorUtils.blendARGB(ColorUtils.blendARGB(background, neutral, .12f), ColorUtils.blendARGB(background, accent, .14f), t);
-            bubbleArea = ColorUtils.blendARGB(ColorUtils.blendARGB(background, neutral, .20f), ColorUtils.blendARGB(background, accent, .24f), t);
-            bubble = ColorUtils.blendARGB(ColorUtils.blendARGB(background, neutral, .32f), ColorUtils.blendARGB(background, accent, .40f), t);
-            ink = ColorUtils.blendARGB(ColorUtils.blendARGB(background, neutral, .62f), ColorUtils.blendARGB(background, accent, .88f), t);
-        } else {
-            plainArea = ColorUtils.blendARGB(ColorUtils.blendARGB(background, gray, .06f), ColorUtils.blendARGB(background, accent, .08f), t);
-            bubbleArea = ColorUtils.blendARGB(ColorUtils.blendARGB(background, gray, .16f), ColorUtils.blendARGB(background, accent, .22f), t);
-            bubble = background;
-            ink = ColorUtils.blendARGB(ColorUtils.blendARGB(background, gray, .50f), ColorUtils.blendARGB(background, accent, .62f), t);
-        }
+        final int plainArea = ColorUtils.blendARGB(plainAreas[0], plainAreas[1], t);
+        final int bubbleArea = ColorUtils.blendARGB(bubbleAreas[0], bubbleAreas[1], t);
+        final int bubble = ColorUtils.blendARGB(bubbleFills[0], bubbleFills[1], t);
+        final int ink = ColorUtils.blendARGB(cardInks[0], cardInks[1], t);
 
         if (t > 0f) {
-            ringPaint.setColor(accent);
+            ringPaint.setColor(selectedRingInk);
             ringPaint.setAlpha((int) (255 * t));
             rect.set(card);
             rect.inset(-dp(3), -dp(3));
@@ -283,7 +319,7 @@ public class MessageStylePickerView extends View {
                     canvas.drawPath(path, paint);
                 }
             }
-            paint.setColor(bubbles[row] ? bubble : ink);
+            paint.setColor(ink);
             canvas.drawCircle(avatarX, avatarY, avatarR, paint);
             for (int k = 0; k < 3; k++) {
                 float len = Math.min(w * LINES[row][k], lineEnd - lineX);
