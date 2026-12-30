@@ -246,3 +246,49 @@ jobs:
         with:
           path: ~/.gradle/caches/build-cache-1
           key: ${{ steps.gradle_tasks.outputs.cache-primary-key }}
+
+  signed_upgrade:
+    needs: build
+    name: Signed in-place upgrade from 13.4.6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download exact signed APK and pinned previous stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build/upgrade-input/previous build/upgrade-input/new
+          gh release download v13.4.6 --repo decoder-dev/Telegram-Android --pattern BananaGram-13.4.6-release.apk --dir build/upgrade-input/previous
+          printf '%s  %s\n' e5e9042f7467cfe42ccefc8c206415afaaca642f9817643c2ac4842131cfa5a9 build/upgrade-input/previous/BananaGram-13.4.6-release.apk | sha256sum --check
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "BananaGram-release-$GITHUB_SHA" --dir build/upgrade-input/new
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: ''
+      - name: Install Android build tools
+        run: sdkmanager --install 'build-tools;36.0.0'
+      - name: Enable emulator acceleration for this runner
+        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - name: Verify real signed install and in-place launch without signing in
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
+          script: python3 scripts/signed_upgrade_smoke.py --old build/upgrade-input/previous/BananaGram-13.4.6-release.apk --new build/upgrade-input/new --tools "$ANDROID_HOME/build-tools/36.0.0" --commit "$GITHUB_SHA" --version "$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)" --code "$(( $(sed -n 's/^APP_VERSION_CODE=//p' gradle.properties) * 10 + 9 ))" --api 33 --output build/signed-upgrade
+      - name: Upload signed upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-signed-upgrade-${{ github.sha }}
+          path: build/signed-upgrade/
+          if-no-files-found: warn
+          retention-days: 14
