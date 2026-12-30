@@ -9,6 +9,7 @@ import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tlgen.*;
 import java.util.Locale;
@@ -54,9 +55,9 @@ public class BananaTestServerProbe {
             int length = code.type.length;
             assertTrue("Only deterministic reserved test codes are supported", length == 5 || length == 6);
             TLMethod_auth_signIn signIn = new TLMethod_auth_signIn();
-            signIn.flags = 1;
             signIn.phone_number = phone;
             signIn.phone_code_hash = code.phone_code_hash;
+            // Generated auth.signIn derives the optional phone-code flag from its value.
             signIn.phone_code = length == 5 ? "22222" : "222222";
             TLObject auth = rpc(manager, signIn);
             authorized = auth instanceof TLGen_auth_Authorization_authorization;
@@ -74,7 +75,7 @@ public class BananaTestServerProbe {
         }
     }
 
-    private TLObject rpc(ConnectionsManager manager, TLObject request) throws Exception {
+    private TLObject rpc(ConnectionsManager manager, TLMethod<?> request) throws Exception {
         assertTrue("Refuse all production RPCs", manager.isTestBackend());
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<TLObject> response = new AtomicReference<>();
