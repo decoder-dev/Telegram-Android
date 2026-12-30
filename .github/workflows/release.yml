@@ -193,6 +193,7 @@ jobs:
           grep -Fxq 'Signer #1 certificate SHA-256 digest: ceed8fcb50535731aeab5d27cd75d02936b0a9e466c0285d0da0baa93d3e5634' "$RUNNER_TEMP/bananagram-signature.txt"
           python3 scripts/check-apk-native-pages.py "$apk"
           python3 scripts/check-theme-reflection.py TMessagesProj_AppStandalone/build/outputs/mapping/afatStandalone/mapping.txt --apk "$apk"
+          python3 scripts/check-proxy-resolver-jni.py "$apk"
           mkdir -p build/release-output
           version="$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)"
           cp "$apk" "build/release-output/BananaGram-${version}-release.apk"
@@ -222,29 +223,6 @@ jobs:
             ${{ runner.temp }}/bananagram-badging.txt
           if-no-files-found: warn
           retention-days: 7
-
-      - name: Publish signed prerelease for in-app updates
-        if: inputs.publish_release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SKIP_CHECKS: ${{ inputs.skip_checks }}
-        run: |
-          version="$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)"
-          printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$'
-          tag="v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo 'This release already exists; refuse to replace published update assets' >&2
-            exit 1
-          fi
-          notes="$RUNNER_TEMP/bananagram-release-notes.md"
-          cp docs/prerelease-notes.md "$notes"
-          if [ "$SKIP_CHECKS" = true ]; then
-            printf '\n%s\n' 'Этот кандидат выпущен без нового прогона автоматических тестов. Подпись и параметры APK проверены при сборке.' >> "$notes"
-          fi
-          gh release create "$tag" build/release-output/* \
-            --target "$GITHUB_SHA" --title "BananaGram Android $version" \
-            --prerelease --notes-file "$notes"
 
       - name: Report native compiler cache statistics
         id: native_stats
@@ -314,3 +292,55 @@ jobs:
           path: build/signed-upgrade/
           if-no-files-found: warn
           retention-days: 14
+
+  publish_prerelease:
+    name: Publish verified prerelease
+    needs: [build, signed_upgrade]
+    if: inputs.publish_release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: BananaGram-release-${{ github.sha }}
+          path: build/release-output
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android-signed-upgrade-${{ github.sha }}
+          path: build/signed-upgrade
+      - name: Publish signed prerelease for in-app updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SKIP_CHECKS: ${{ inputs.skip_checks }}
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib, json, pathlib, os
+          evidence = json.loads(pathlib.Path("build/signed-upgrade/upgrade.json").read_text())
+          apks = list(pathlib.Path("build/release-output").glob("*.apk"))
+          assert len(apks) == 1
+          assert evidence["result"] == "success"
+          assert evidence["commit"] == os.environ["GITHUB_SHA"]
+          assert evidence["new_sha256"] == hashlib.sha256(apks[0].read_bytes()).hexdigest()
+          PYCODE
+          version="$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)"
+          printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$'
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo 'This release already exists; refuse to replace published update assets' >&2
+            exit 1
+          fi
+          notes="$RUNNER_TEMP/bananagram-release-notes.md"
+          cp docs/prerelease-notes.md "$notes"
+          if [ "$SKIP_CHECKS" = true ]; then
+            printf '\n%s\n' 'Этот кандидат выпущен без нового прогона автоматических тестов. Подпись и параметры APK проверены при сборке.' >> "$notes"
+          fi
+          gh release create "$tag" build/release-output/* \
+            --target "$GITHUB_SHA" --title "BananaGram Android $version" \
+            --prerelease --notes-file "$notes"
