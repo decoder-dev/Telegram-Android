@@ -1,5 +1,5 @@
 import unittest
-from verify_android_ci import REQUIRED_JOBS, REQUIRED_STEPS, verify
+from verify_android_ci import REQUIRED_JOBS, REQUIRED_STEPS, RUST_JOBS, RESTORE_STEPS, verify
 
 
 class ReleaseCiTest(unittest.TestCase):
@@ -42,3 +42,17 @@ class ReleaseCiTest(unittest.TestCase):
         with self.assertRaises(ValueError): verify(self.run_data(), self.jobs()[:-1], 'decoder-dev/Telegram-Android', 'a' * 40)
         without_latest = [job for job in self.jobs() if job['name'] != 'Android 36 APK and UI checks']
         with self.assertRaises(ValueError): verify(self.run_data(), without_latest, 'decoder-dev/Telegram-Android', 'a' * 40)
+
+    def test_missing_rust_abi_or_restore_cannot_authorize_release(self):
+        for abi_job in RUST_JOBS:
+            jobs = [job for job in self.jobs() if job["name"] != abi_job]
+            with self.assertRaises(ValueError):
+                verify(self.run_data(), jobs, 'decoder-dev/Telegram-Android', 'a' * 40)
+        for job_name in REQUIRED_JOBS:
+            for step_name in REQUIRED_STEPS[job_name]:
+                if job_name in RUST_JOBS or step_name in RESTORE_STEPS:
+                    jobs = self.jobs()
+                    target = next(job for job in jobs if job["name"] == job_name)
+                    target["steps"] = [step for step in target["steps"] if step["name"] != step_name]
+                    with self.assertRaises(ValueError):
+                        verify(self.run_data(), jobs, 'decoder-dev/Telegram-Android', 'a' * 40)

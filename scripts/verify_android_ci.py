@@ -5,18 +5,27 @@ import json
 import re
 import subprocess
 
-REQUIRED_JOBS = {'Android compilation and policy tests'} | {
+RUST_JOBS = {f'rust_bundle / Rust native bundle ({abi})'
+             for abi in ('arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64')}
+
+REQUIRED_JOBS = RUST_JOBS | {'Android compilation and policy tests'} | {
     f'Android {api} APK and UI checks' for api in (33, 34, 35, 36)
 }
 
 
+RESTORE_STEPS = {"Download exact-source x86_64 resolver bundle",
+                 "Verify and install the exact-source resolver bundle"}
+
 REQUIRED_STEPS = {
-    "Android compilation and policy tests": {
+    **{job: {"Install pinned Rust and NDK toolchains",
+             "Build and attest the pinned proxy resolver ABI",
+             "Upload exact-source resolver ABI bundle"} for job in RUST_JOBS},
+    "Android compilation and policy tests": RESTORE_STEPS | {
         "Check private credential loader", "Verify configured API credentials",
         "Compile and test Android application code", "Compile the minified standalone build (R8)",
         "Verify actual JVM migration tests", "Upload Android JVM evidence",
     },
-    **{f"Android {api} APK and UI checks": {"Build development APK and instrumentation",
+    **{f"Android {api} APK and UI checks": RESTORE_STEPS | {"Build development APK and instrumentation",
         "Check a fresh emulator without signing in", "Verify exact-source offline UI evidence"}
         for api in (33, 34, 35, 36)},
 }
