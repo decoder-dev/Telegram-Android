@@ -1,5 +1,5 @@
 diff --git a/crates/mtproto-engine/src/session_runtime.rs b/crates/mtproto-engine/src/session_runtime.rs
-index 0ebf3a1..5b8bd4f 100644
+index 0ebf3a1..2c7f386 100644
 --- a/crates/mtproto-engine/src/session_runtime.rs
 +++ b/crates/mtproto-engine/src/session_runtime.rs
 @@ -101,6 +101,10 @@ enum Pick {
@@ -7,7 +7,7 @@ index 0ebf3a1..5b8bd4f 100644
  pub trait Resolve {
      fn resolve(&mut self, session: SessionHandle, host: &str, port: u16) -> Resolution;
 +
-+    fn resolve_proxy(&mut self, session: SessionHandle, host: &str, port: u16, _generation: u64) -> Resolution {
++    fn resolve_tcp(&mut self, session: SessionHandle, host: &str, port: u16, _generation: u64, _proxy: bool) -> Resolution {
 +        self.resolve(session, host, port)
 +    }
  }
@@ -17,7 +17,7 @@ index 0ebf3a1..5b8bd4f 100644
      dns_failed: HashMap<(String, u16), Vec<SocketAddr>>,
      /// The lookup a TCP connection attempt waits for.
      awaiting_resolution: Option<(String, u16)>,
-+    proxy_resolution_generation: u64,
++    tcp_resolution_generation: u64,
      unavailable_probe_at: f64,
      closed: bool,
      auth_token_ready: bool,
@@ -25,7 +25,7 @@ index 0ebf3a1..5b8bd4f 100644
              dns: HashMap::new(),
              dns_failed: HashMap::new(),
              awaiting_resolution: None,
-+            proxy_resolution_generation: 0,
++            tcp_resolution_generation: 0,
              unavailable_probe_at: 0.0,
              closed: false,
              auth_token_ready: true,
@@ -33,7 +33,7 @@ index 0ebf3a1..5b8bd4f 100644
      }
  
      fn forget_routes(&mut self) {
-+        self.proxy_resolution_generation = self.proxy_resolution_generation.wrapping_add(1);
++        self.tcp_resolution_generation = self.tcp_resolution_generation.wrapping_add(1);
          self.handshake_failures = 0;
          self.resolved = None;
          self.answered_address = None;
@@ -45,57 +45,65 @@ index 0ebf3a1..5b8bd4f 100644
          let (host, port) = match self.setup.proxy_host() {
              Some((host, port)) => (host.to_string(), port),
              None => (address.host.clone(), address.port),
-@@ -1241,7 +1249,11 @@ impl SessionRuntime {
+@@ -1241,7 +1249,7 @@ impl SessionRuntime {
                      Some(cached) => {
                          cached.addresses[failures.saturating_sub(cached.failures_at) as usize % cached.addresses.len()]
                      }
 -                    None => match resolver.resolve(self.handle, &host, port) {
-+                    None => match if is_proxy {
-+                        resolver.resolve_proxy(self.handle, &host, port, self.proxy_resolution_generation)
-+                    } else {
-+                        resolver.resolve(self.handle, &host, port)
-+                    } {
++                    None => match resolver.resolve_tcp(self.handle, &host, port, self.tcp_resolution_generation, is_proxy) {
                          Resolution::Resolved(addresses) if !addresses.is_empty() => {
                              let addresses = self.answered_first(&key, addresses);
                              let first = addresses[0];
-@@ -1288,6 +1300,11 @@ impl SessionRuntime {
+@@ -1288,6 +1296,16 @@ impl SessionRuntime {
          resolution
      }
  
-+    pub fn accepts_proxy_resolution(&self, host: &str, port: u16, generation: u64) -> bool {
-+        self.proxy_resolution_generation == generation
-+            && self.setup.proxy_host().is_some_and(|(current_host, current_port)| current_host == host && current_port == port)
++    pub fn accepts_tcp_resolution(&self, host: &str, port: u16, generation: u64, proxy: bool) -> bool {
++        if self.tcp_resolution_generation != generation {
++            return false;
++        }
++        match self.setup.proxy_host() {
++            Some((current_host, current_port)) => proxy && current_host == host && current_port == port,
++            None => !proxy && self.setup.addresses.iter().any(|address| address.host == host && address.port == port),
++        }
 +    }
 +
      pub fn on_resolved(&mut self, host: &str, port: u16, addresses: Vec<SocketAddr>, now: Now) {
          let lifetime = if addresses.is_empty() { RESOLVE_RETRY_MIN } else { DNS_TTL };
          self.dns.insert((host.to_string(), port), (addresses.clone(), now.mono + lifetime));
-@@ -2889,6 +2906,30 @@ mod tests {
+@@ -2889,6 +2907,37 @@ mod tests {
          }
      }
  
 +    #[test]
 +    fn banana_proxy_resolution_rejects_retired_settings_and_network_generation() {
 +        let now = Now { mono: 1000.0, unix: 1_727_000_000.0 };
-+        let mut setup = SessionSetup::new(2, SessionRole::Main, vec![]);
++        let mut setup = SessionSetup::new(2, SessionRole::Main, vec![
++            DcAddress { host: "proxy.example.invalid".into(), port: 1080, secret: None },
++        ]);
 +        let proxy = |password: &str| ProxyConfig::Socks5 {
 +            host: "proxy.example.invalid".into(), port: 1080,
 +            username: Some("user".into()), password: Some(password.into()),
 +        };
-+        setup.proxy = Some(proxy("old"));
++        setup.proxy = None;
 +        let mut runtime = SessionRuntime::new(SessionHandle(1), setup, Token(1), now, &mut OsRandom::new());
 +        let poll = mio::Poll::new().unwrap();
-+        let old_generation = runtime.proxy_resolution_generation;
-+        assert!(runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, old_generation));
++        let direct_generation = runtime.tcp_resolution_generation;
++        assert!(runtime.accepts_tcp_resolution("proxy.example.invalid", 1080, direct_generation, false));
++        runtime.set_proxy(Some(proxy("old")), now, poll.registry());
++        let old_generation = runtime.tcp_resolution_generation;
++        assert!(!runtime.accepts_tcp_resolution("proxy.example.invalid", 1080, direct_generation, false));
++        assert!(!runtime.accepts_tcp_resolution("proxy.example.invalid", 1080, old_generation, false));
++        assert!(runtime.accepts_tcp_resolution("proxy.example.invalid", 1080, old_generation, true));
 +        runtime.set_proxy(Some(proxy("new")), now, poll.registry());
-+        let current_generation = runtime.proxy_resolution_generation;
-+        assert!(!runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, old_generation));
-+        assert!(runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, current_generation));
-+        assert!(!runtime.accepts_proxy_resolution("other.example.invalid", 1080, current_generation));
++        let current_generation = runtime.tcp_resolution_generation;
++        assert!(!runtime.accepts_tcp_resolution("proxy.example.invalid", 1080, old_generation, true));
++        assert!(runtime.accepts_tcp_resolution("proxy.example.invalid", 1080, current_generation, true));
++        assert!(!runtime.accepts_tcp_resolution("other.example.invalid", 1080, current_generation, true));
 +        runtime.reset_connection(now, poll.registry());
-+        assert!(!runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, current_generation));
++        assert!(!runtime.accepts_tcp_resolution("proxy.example.invalid", 1080, current_generation, true));
 +        runtime.set_proxy(None, now, poll.registry());
-+        assert!(!runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, runtime.proxy_resolution_generation));
++        assert!(!runtime.accepts_tcp_resolution("proxy.example.invalid", 1080, runtime.tcp_resolution_generation, true));
 +    }
 +
      #[test]
@@ -120,10 +128,10 @@ index d97db54..d0fdf1a 100644
  
  #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 diff --git a/crates/mtproto-engine/src/worker.rs b/crates/mtproto-engine/src/worker.rs
-index deae63f..93d32a2 100644
+index deae63f..57a2665 100644
 --- a/crates/mtproto-engine/src/worker.rs
 +++ b/crates/mtproto-engine/src/worker.rs
-@@ -55,46 +55,89 @@ pub enum Command {
+@@ -55,46 +55,90 @@ pub enum Command {
      Drain(SessionHandle, f64),
      SetNetworkAvailable { available: bool, report: u64 },
      ResetConnections,
@@ -131,6 +139,7 @@ index deae63f..93d32a2 100644
 +    Resolved {
 +        host: String,
 +        port: u16,
++        tcp: bool,
 +        proxy: bool,
 +        query: u64,
 +        addresses: Vec<std::net::SocketAddr>,
@@ -139,7 +148,7 @@ index deae63f..93d32a2 100644
  }
  
 +type ResolverWaiter = (SessionHandle, Option<u64>);
-+type ResolverKey = (String, u16, bool);
++type ResolverKey = (String, u16, bool, bool);
 +type ResolverFlight = (Vec<ResolverWaiter>, f64, u64);
 +
  struct ThreadResolver {
@@ -156,11 +165,11 @@ index deae63f..93d32a2 100644
 -        let key = (host.to_string(), port);
 +impl ThreadResolver {
 +    fn resolve_with_scope(
-+        &mut self, session: SessionHandle, host: &str, port: u16, proxy_generation: Option<u64>,
++        &mut self, session: SessionHandle, host: &str, port: u16, tcp_generation: Option<u64>, proxy: bool,
 +    ) -> Resolution {
-+        let proxy = proxy_generation.is_some();
-+        let key = (host.to_string(), port, proxy);
-+        let waiter = (session, proxy_generation);
++        let tcp = tcp_generation.is_some();
++        let key = (host.to_string(), port, tcp, proxy);
++        let waiter = (session, tcp_generation);
          let now = clock::monotonic_seconds();
 -        if let Some((waiting, started_at)) = self.in_flight.get_mut(&key) {
 -            if !waiting.contains(&session) {
@@ -168,8 +177,8 @@ index deae63f..93d32a2 100644
 +        self.next_query = self.next_query.wrapping_add(1);
 +        let query = self.next_query;
 +        if let Some((waiting, started_at, active_query)) = self.in_flight.get_mut(&key) {
-+            // A changed proxy must not reuse the retired generation's subscription.
-+            if proxy {
++            // A changed route must not reuse the retired generation's subscription.
++            if tcp {
 +                waiting.retain(|(handle, _)| *handle != session);
 +            }
 +            if !waiting.contains(&waiter) {
@@ -200,7 +209,7 @@ index deae63f..93d32a2 100644
 +            if addresses.is_empty() {
 +                addresses = resolve_blocking(&lookup_host, port);
 +            }
-+            let _ = sender.send(Command::Resolved { host: lookup_host, port, proxy, query, addresses });
++            let _ = sender.send(Command::Resolved { host: lookup_host, port, tcp, proxy, query, addresses });
              let _ = waker.wake();
          });
          if spawned.is_err() {
@@ -215,18 +224,18 @@ index deae63f..93d32a2 100644
  
 +impl Resolve for ThreadResolver {
 +    fn resolve(&mut self, session: SessionHandle, host: &str, port: u16) -> Resolution {
-+        self.resolve_with_scope(session, host, port, None)
++        self.resolve_with_scope(session, host, port, None, false)
 +    }
 +
-+    fn resolve_proxy(&mut self, session: SessionHandle, host: &str, port: u16, generation: u64) -> Resolution {
-+        self.resolve_with_scope(session, host, port, Some(generation))
++    fn resolve_tcp(&mut self, session: SessionHandle, host: &str, port: u16, generation: u64, proxy: bool) -> Resolution {
++        self.resolve_with_scope(session, host, port, Some(generation), proxy)
 +    }
 +}
 +
  pub struct Worker {
      poll: Poll,
      receiver: Receiver<Command>,
-@@ -132,7 +175,7 @@ impl Worker {
+@@ -132,7 +176,7 @@ impl Worker {
              poll,
              receiver,
              wake_pending,
@@ -235,12 +244,12 @@ index deae63f..93d32a2 100644
              sessions: HashMap::new(),
              tokens: HashMap::new(),
              next_token: TOKENS_PER_SESSION,
-@@ -330,6 +373,12 @@ impl Worker {
+@@ -330,6 +374,12 @@ impl Worker {
                      self.sessions.insert(handle, runtime);
                  }
                  Command::Destroy(handle) => {
-+                    self.resolver.in_flight.retain(|(_, _, proxy), (waiting, _, _)| {
-+                        if *proxy {
++                    self.resolver.in_flight.retain(|(_, _, tcp, _), (waiting, _, _)| {
++                        if *tcp {
 +                            waiting.retain(|(session, _)| *session != handle);
 +                        }
 +                        !waiting.is_empty()
@@ -248,21 +257,21 @@ index deae63f..93d32a2 100644
                      if let Some(mut session) = self.sessions.remove(&handle) {
                          self.tokens.remove(&session.token());
                          if session.shutdown(self.poll.registry(), now) {
-@@ -474,6 +523,9 @@ impl Worker {
+@@ -474,6 +524,9 @@ impl Worker {
                      }
                  }
                  Command::SetNetworkAvailable { available, report } => {
 +                    if self.network_available != available {
-+                        self.resolver.in_flight.retain(|(_, _, proxy), _| !*proxy);
++                        self.resolver.in_flight.retain(|(_, _, tcp, _), _| !*tcp);
 +                    }
                      self.network_available = available;
                      self.network_report = report;
                      for session in self.sessions.values_mut() {
-@@ -481,20 +533,22 @@ impl Worker {
+@@ -481,20 +534,22 @@ impl Worker {
                      }
                  }
                  Command::ResetConnections => {
-+                    self.resolver.in_flight.retain(|(_, _, proxy), _| !*proxy);
++                    self.resolver.in_flight.retain(|(_, _, tcp, _), _| !*tcp);
                      for session in self.sessions.values_mut() {
                          session.reset_connection(now, self.poll.registry());
                      }
@@ -277,14 +286,14 @@ index deae63f..93d32a2 100644
 -                    for handle in waiting {
 -                        if let Some(session) = self.sessions.get_mut(&handle) {
 -                            session.on_resolved(&host, port, addresses.clone(), now);
-+                Command::Resolved { host, port, proxy, query, addresses } => {
-+                    let key = (host.clone(), port, proxy);
++                Command::Resolved { host, port, tcp, proxy, query, addresses } => {
++                    let key = (host.clone(), port, tcp, proxy);
 +                    // A slow completion from a replaced lookup cannot consume the new waiters.
 +                    if self.resolver.in_flight.get(&key).is_some_and(|(_, _, active)| *active == query) {
 +                        let waiting = self.resolver.in_flight.remove(&key).map(|(waiting, _, _)| waiting).unwrap_or_default();
 +                        for (handle, generation) in waiting {
 +                            if let Some(session) = self.sessions.get_mut(&handle) {
-+                                if generation.is_none_or(|generation| session.accepts_proxy_resolution(&host, port, generation)) {
++                                if generation.is_none_or(|generation| session.accepts_tcp_resolution(&host, port, generation, proxy)) {
 +                                    session.on_resolved(&host, port, addresses.clone(), now);
 +                                }
 +                            }
