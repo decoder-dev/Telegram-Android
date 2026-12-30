@@ -69,3 +69,33 @@ mirror the same slots; narrow layout cannot render text beneath the hit areas.
 The original filename and MIME fallback remain available to accessibility.
 JVM geometry regression includes large localized widths and constrained
 widths, while the native accessibility regression checks type fallback.
+
+### Independent native evidence contract
+
+The added fixture attaches actual production ChatMessageCell document and reply
+rows, and BusinessBotButton, to a disposable unsigned activity's window. Its
+file is synthetic and local; no account credentials or remote file transaction
+are needed. It binds a long mixed-script filename, requires a single-line PDF
+metadata layout, full original filename/type in the native accessibility node,
+within-viewport document shape, actual reply layout, and disjoint measured
+48dp menu and action targets. Four screenshots per API capture actual cells and
+accessory in Classic White, Banana Cream, Banana Graphite, Classic Black;
+the final two use a narrow 300dp dialog and large chat typography, with mirrored
+RTL layout in the final palette. This is not a screenshot of a complete chat
+screen and does not claim localized RTL voice or system-wide XL type.
+
+Strict CI now requires 111 distinct native cases per API (formerly 107; three
+new design regressions plus this fixture) and 351 named screenshots per API
+(formerly 347), with separate existing voice and JVM/Rust/signed upgrade gates.
+Before release inspect real output; test code is not evidence that tests passed.
+
+The only preexisting direct ChatActivity fixture intentionally never invokes
+onFragmentCreate: the production lifecycle requires account/peer state and
+loads dialogs/messages, starts observers and may send requests. The existing
+theme-preview sample is not a full chat route. Without an authorized disposable
+account (or a separately implemented deterministic offline ChatActivity fixture),
+full-screen paired before/after screenshots with the actual top pin/business
+stack, composer and keyboard, reactions, media/voice, real download/cancel/
+completion, and network interactions are **not verified**. These remain explicit
+device acceptance work; no experimental changes to production lifecycle or
+private user data were made for a screenshot.
