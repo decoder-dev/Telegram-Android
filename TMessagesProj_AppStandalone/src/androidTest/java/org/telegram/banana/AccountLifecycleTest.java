@@ -53,6 +53,27 @@ public class AccountLifecycleTest {
         });
     }
 
+    @Test public void staleAccountCannotExportSessionOrDeliverTranslation() throws Exception {
+        CountDownLatch finished = new CountDownLatch(1);
+        AtomicBoolean exported = new AtomicBoolean(true);
+        AtomicBoolean delivered = new AtomicBoolean(false);
+        char[] password = "fixture-password".toCharArray();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            AccountScope stale = AccountScope.capture(0);
+            AccountScope.invalidate(0);
+            BananaTranslator.translate(stale, "synthetic text", "ru", new int[0],
+                    (result, limited) -> delivered.set(true));
+            BananaSessionBackup.export(stale, android.net.Uri.parse("content://invalid.example/fixture"), password, success -> {
+                exported.set(success);
+                finished.countDown();
+            });
+        });
+        assertTrue(finished.await(10, TimeUnit.SECONDS));
+        assertFalse(exported.get());
+        assertFalse(delivered.get());
+        for (char value : password) assertEquals(0, value);
+    }
+
     @Test public void logoutClearsAliasesAndVisualPhoneWithoutRemovingAppearanceChoices() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             SharedPreferences prefs=MessagesController.getMainSettings(0);

@@ -63,6 +63,37 @@ public class BananaSmokeTest {
     }
 
     @Test
+    public void extrasCellsRespectLargeSystemFontWithoutClipping() {
+        Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        instrumentation.runOnMainSync(() -> {
+            android.content.Context base = instrumentation.getTargetContext();
+            float lastTextSize = 0;
+            for (float scale : new float[]{1f, 1.3f, 2f}) {
+                android.content.res.Configuration config = new android.content.res.Configuration(base.getResources().getConfiguration());
+                config.fontScale = scale;
+                android.content.Context context = base.createConfigurationContext(config);
+                BananaSwitchCell toggle = new BananaSwitchCell(context, null);
+                BananaValueCell value = new BananaValueCell(context, null);
+                toggle.setTextAndCheck("Show notifications only for selected conversations / Показывать уведомления только для выбранных чатов", true, false);
+                value.setTextAndValue("Длинное описание настройки для проверки масштабирования текста",
+                        "Long user-defined value which must not overlap the title", false);
+                int width = org.telegram.messenger.AndroidUtilities.dp(320);
+                assertTrue(toggle.getTextView().getTextSize() > lastTextSize);
+                lastTextSize = toggle.getTextView().getTextSize();
+                for (View cell : new View[]{toggle, value}) {
+                    cell.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                    cell.layout(0, 0, cell.getMeasuredWidth(), cell.getMeasuredHeight());
+                    assertTrue(cell.getMeasuredHeight() >= org.telegram.messenger.AndroidUtilities.dp(48));
+                }
+                assertTrue(toggle.getTextView().getBottom() <= toggle.getHeight());
+                assertTrue(value.getTextView().getBottom() <= value.getValueTextView().getTop());
+                assertTrue(value.getValueTextView().getBottom() <= value.getHeight());
+            }
+        });
+    }
+
+    @Test
     public void externalThemesCannotReplaceAnyAllowedPalette() {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         instrumentation.runOnMainSync(() -> {
