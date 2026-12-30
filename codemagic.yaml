@@ -30,6 +30,13 @@ workflows:
           set -eo pipefail
           git submodule sync --recursive
           git submodule update --init --recursive --depth 1 --jobs 4 2>&1 | tee build/qa/submodules.log
+      - name: Build and verify pinned x86_64 proxy resolver ABI
+        script: |
+          set -eo pipefail
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup target add --toolchain 1.99.1 x86_64-linux-android
+          python3 scripts/android_rust_bundle.py build --abi x86_64 --output build/banana-rust-artifacts --host-tests
+          python3 scripts/android_rust_bundle.py restore --input build/banana-rust-artifacts --abi x86_64
       - name: Run JVM tests
         script: |
           set -eo pipefail

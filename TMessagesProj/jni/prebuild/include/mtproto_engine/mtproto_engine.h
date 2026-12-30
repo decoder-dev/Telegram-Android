@@ -278,7 +278,19 @@ typedef struct {
 typedef void (*MTEventCallback)(void *context, MTSessionHandle session, const MTEvent *event);
 typedef void (*MTLogCallback)(void *context, int32_t level, MTString message);
 
+/* A caller-owned address entry, family 4/6, bytes in network order. */
+typedef struct {
+    uint8_t family;
+    uint8_t bytes[16];
+} MTProxyResolvedAddress;
+/* Called only for a configured nonliteral TCP proxy host on a dedicated resolver thread.
+   Fill at most capacity entries and return their count. Empty means use system DNS. */
+typedef size_t (*MTProxyResolveCallback)(void *context, MTString host, uint16_t port,
+                                         MTProxyResolvedAddress *answers, size_t capacity);
+
 MTEngine *mt_engine_create(uint32_t worker_threads, void *context, MTEventCallback on_event, MTLogCallback on_log);
+MTEngine *mt_engine_create_with_proxy_resolver(uint32_t worker_threads, void *context, MTEventCallback on_event,
+                                               MTLogCallback on_log, MTProxyResolveCallback resolver);
 void mt_engine_destroy(MTEngine *engine);
 MTRequestId mt_engine_next_request_id(MTEngine *engine);
 void mt_engine_set_network_available(MTEngine *engine, uint8_t available);

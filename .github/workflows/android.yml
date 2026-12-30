@@ -24,7 +24,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  rust_bundle:
+    if: inputs.diagnostic_run == ''
+    uses: ./.github/workflows/android-rust-bundle.yml
+
   java:
+    needs: rust_bundle
     if: inputs.diagnostic_run == ''
     name: Android compilation and policy tests
     runs-on: ubuntu-24.04
@@ -34,6 +39,13 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Download exact-source x86_64 resolver bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: banana-rust-bundle-x86_64-${{ github.sha }}
+          path: build/banana-rust-artifacts/banana-rust-bundle-x86_64-${{ github.sha }}
+      - name: Verify and install the exact-source resolver bundle
+        run: python3 scripts/android_rust_bundle.py restore --input build/banana-rust-artifacts --abi x86_64
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -71,6 +83,7 @@ jobs:
         run: python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.workers.max=2 :TMessagesProj_AppStandalone:minifyAfatStandaloneWithR8
 
   smoke:
+    needs: rust_bundle
     if: inputs.diagnostic_run == ''
     name: Android ${{ matrix.api }} APK and UI checks
     strategy:
@@ -84,6 +97,13 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Download exact-source x86_64 resolver bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: banana-rust-bundle-x86_64-${{ github.sha }}
+          path: build/banana-rust-artifacts/banana-rust-bundle-x86_64-${{ github.sha }}
+      - name: Verify and install the exact-source resolver bundle
+        run: python3 scripts/android_rust_bundle.py restore --input build/banana-rust-artifacts --abi x86_64
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin

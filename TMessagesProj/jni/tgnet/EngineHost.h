@@ -16,6 +16,9 @@
 #include <vector>
 #include "mtproto_engine/mtproto_engine.h"
 #include "ProxyCheckInfo.h"
+#ifdef ANDROID
+#include <jni.h>
+#endif
 
 class Config;
 
@@ -48,6 +51,9 @@ class EngineHost {
 public:
     // The process-wide engine; null when it could not start or its ABI is not the one the header describes.
     static EngineHost *getInstance();
+#ifdef ANDROID
+    static bool initProxyResolver(JavaVM *vm, JNIEnv *env);
+#endif
 
     MTEngine *engine() { return mtEngine; }
     // Registers the session to the account before the engine can report on it.

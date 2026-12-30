@@ -7,6 +7,8 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <ifaddrs.h>
+#include <arpa/inet.h>
+#include <cstring>
 #include "EngineHost.h"
 #include "ConnectionsManager.h"
 #include "FileLog.h"
@@ -41,7 +43,7 @@ void freeifaddrs(struct ifaddrs *list) {
 }
 
 // The ABI the header in prebuild/include/mtproto_engine describes; an archive of another one is not used.
-static const uint32_t ENGINE_ABI_VERSION = 5;
+static const uint32_t ENGINE_ABI_VERSION = 6;
 
 EngineEvent::~EngineEvent() {
     if (payload != nullptr) {
@@ -75,9 +77,94 @@ EngineHost *EngineHost::getInstance() {
     return instance;
 }
 
+#ifdef ANDROID
+// The app-owned JNI callback is held for process lifetime; resolver threads are created by Rust,
+// not by Java. No JNI environment or local reference is used on another thread.
+static JavaVM *proxyResolverVm = nullptr;
+static jclass proxyResolverClass = nullptr;
+static jmethodID proxyResolverMethod = nullptr;
+
+bool EngineHost::initProxyResolver(JavaVM *vm, JNIEnv *env) {
+    jclass local = env->FindClass("org/telegram/messenger/banana/ProxyDnsResolver");
+    if (local == nullptr) return false;
+    jclass global = (jclass) env->NewGlobalRef(local);
+    env->DeleteLocalRef(local);
+    if (global == nullptr) return false;
+    jmethodID method = env->GetStaticMethodID(global, "resolve", "(Ljava/lang/String;)[Ljava/lang/String;");
+    if (method == nullptr) {
+        env->DeleteGlobalRef(global);
+        return false;
+    }
+    proxyResolverVm = vm;
+    proxyResolverClass = global;
+    proxyResolverMethod = method;
+    return true;
+}
+
+static size_t resolveProxyHost(void *, MTString hostname, uint16_t, MTProxyResolvedAddress *answers, size_t capacity) {
+    if (proxyResolverVm == nullptr || proxyResolverMethod == nullptr || hostname.data == nullptr ||
+        hostname.length == 0 || hostname.length > 253 || answers == nullptr || capacity == 0) return 0;
+    // DNS names are ASCII/punycode at this boundary; do not interpret an invalid byte sequence
+    // as modified UTF-8. The unchanged system resolver remains available.
+    std::string name((const char *) hostname.data, hostname.length);
+    for (unsigned char ch : name) if (ch <= 32 || ch >= 127) return 0;
+    JNIEnv *env = nullptr;
+    bool attached = false;
+    jint result = proxyResolverVm->GetEnv((void **) &env, JNI_VERSION_1_6);
+    if (result == JNI_EDETACHED) {
+        if (proxyResolverVm->AttachCurrentThread(&env, nullptr) != JNI_OK) return 0;
+        attached = true;
+    } else if (result != JNI_OK || env == nullptr) {
+        return 0;
+    }
+    size_t count = 0;
+    if (env->PushLocalFrame(8) == JNI_OK) {
+        jstring host = env->NewStringUTF(name.c_str());
+        jobjectArray values = host == nullptr ? nullptr :
+            (jobjectArray) env->CallStaticObjectMethod(proxyResolverClass, proxyResolverMethod, host);
+        if (!env->ExceptionCheck() && values != nullptr) {
+            jsize size = env->GetArrayLength(values);
+            for (jsize i = 0; i < size && count < capacity && i < 16; i++) {
+                jstring value = (jstring) env->GetObjectArrayElement(values, i);
+                if (env->ExceptionCheck()) break;
+                if (value == nullptr) continue;
+                const char *text = env->GetStringUTFChars(value, nullptr);
+                if (text != nullptr) {
+                    MTProxyResolvedAddress parsed{};
+                    if (inet_pton(AF_INET, text, parsed.bytes) == 1) parsed.family = 4;
+                    else if (inet_pton(AF_INET6, text, parsed.bytes) == 1) parsed.family = 6;
+                    if (parsed.family != 0) answers[count++] = parsed;
+                    env->ReleaseStringUTFChars(value, text);
+                }
+                env->DeleteLocalRef(value);
+                if (env->ExceptionCheck()) break;
+            }
+        }
+        // Do not reveal a configured proxy hostname in logs and never pass a partial JNI failure.
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            count = 0;
+        }
+        env->PopLocalFrame(nullptr);
+    } else if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+    }
+    if (attached) proxyResolverVm->DetachCurrentThread();
+    return count;
+}
+#endif
+
 EngineHost::EngineHost() {
     // 0: the engine's own count of reactor threads (main sessions on the first, workers spread over the others).
+#ifdef ANDROID
+    if (proxyResolverVm == nullptr || proxyResolverMethod == nullptr) {
+        mtEngine = nullptr; // JNI registration/ABI mismatch must not silently disable the compatibility path.
+    } else {
+        mtEngine = mt_engine_create_with_proxy_resolver(0, this, onEvent, onLog, resolveProxyHost);
+    }
+#else
     mtEngine = mt_engine_create(0, this, onEvent, onLog);
+#endif
 }
 
 uint64_t EngineHost::createSession(int32_t instanceNum, const MTSessionSetup &setup) {

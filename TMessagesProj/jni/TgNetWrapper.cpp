@@ -6,6 +6,7 @@
 #include "tgnet/MTProtoScheme.h"
 #include "tgnet/FileLog.h"
 #include "tgnet/DhPrime.h"
+#include "tgnet/EngineHost.h"
 #include <openssl/rand.h>
 #include <openssl/sha.h>
 #include <openssl/bn.h>
@@ -551,6 +552,7 @@ inline int registerNativeMethods(JNIEnv *env, const char *className, JNINativeMe
 
 extern "C" int registerNativeTgNetFunctions(JavaVM *vm, JNIEnv *env) {
     java = vm;
+    if (!EngineHost::initProxyResolver(vm, env)) return JNI_FALSE;
     
     if (!registerNativeMethods(env, NativeByteBufferClassPathName, NativeByteBufferMethods, sizeof(NativeByteBufferMethods) / sizeof(NativeByteBufferMethods[0]))) {
         return JNI_FALSE;

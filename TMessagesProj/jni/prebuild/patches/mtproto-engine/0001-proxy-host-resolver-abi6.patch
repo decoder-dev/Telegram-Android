@@ -1,0 +1,613 @@
+diff --git a/crates/mtproto-engine/src/session_runtime.rs b/crates/mtproto-engine/src/session_runtime.rs
+index 0ebf3a1..5b8bd4f 100644
+--- a/crates/mtproto-engine/src/session_runtime.rs
++++ b/crates/mtproto-engine/src/session_runtime.rs
+@@ -101,6 +101,10 @@ enum Pick {
+ 
+ pub trait Resolve {
+     fn resolve(&mut self, session: SessionHandle, host: &str, port: u16) -> Resolution;
++
++    fn resolve_proxy(&mut self, session: SessionHandle, host: &str, port: u16, _generation: u64) -> Resolution {
++        self.resolve(session, host, port)
++    }
+ }
+ 
+ struct ProgressTracking {
+@@ -213,6 +217,7 @@ pub struct SessionRuntime {
+     dns_failed: HashMap<(String, u16), Vec<SocketAddr>>,
+     /// The lookup a TCP connection attempt waits for.
+     awaiting_resolution: Option<(String, u16)>,
++    proxy_resolution_generation: u64,
+     unavailable_probe_at: f64,
+     closed: bool,
+     auth_token_ready: bool,
+@@ -290,6 +295,7 @@ impl SessionRuntime {
+             dns: HashMap::new(),
+             dns_failed: HashMap::new(),
+             awaiting_resolution: None,
++            proxy_resolution_generation: 0,
+             unavailable_probe_at: 0.0,
+             closed: false,
+             auth_token_ready: true,
+@@ -1025,6 +1031,7 @@ impl SessionRuntime {
+     }
+ 
+     fn forget_routes(&mut self) {
++        self.proxy_resolution_generation = self.proxy_resolution_generation.wrapping_add(1);
+         self.handshake_failures = 0;
+         self.resolved = None;
+         self.answered_address = None;
+@@ -1222,6 +1229,7 @@ impl SessionRuntime {
+         }
+         let index = cursor % count;
+         let address = self.setup.addresses[index].clone();
++        let is_proxy = self.setup.proxy_host().is_some();
+         let (host, port) = match self.setup.proxy_host() {
+             Some((host, port)) => (host.to_string(), port),
+             None => (address.host.clone(), address.port),
+@@ -1241,7 +1249,11 @@ impl SessionRuntime {
+                     Some(cached) => {
+                         cached.addresses[failures.saturating_sub(cached.failures_at) as usize % cached.addresses.len()]
+                     }
+-                    None => match resolver.resolve(self.handle, &host, port) {
++                    None => match if is_proxy {
++                        resolver.resolve_proxy(self.handle, &host, port, self.proxy_resolution_generation)
++                    } else {
++                        resolver.resolve(self.handle, &host, port)
++                    } {
+                         Resolution::Resolved(addresses) if !addresses.is_empty() => {
+                             let addresses = self.answered_first(&key, addresses);
+                             let first = addresses[0];
+@@ -1288,6 +1300,11 @@ impl SessionRuntime {
+         resolution
+     }
+ 
++    pub fn accepts_proxy_resolution(&self, host: &str, port: u16, generation: u64) -> bool {
++        self.proxy_resolution_generation == generation
++            && self.setup.proxy_host().is_some_and(|(current_host, current_port)| current_host == host && current_port == port)
++    }
++
+     pub fn on_resolved(&mut self, host: &str, port: u16, addresses: Vec<SocketAddr>, now: Now) {
+         let lifetime = if addresses.is_empty() { RESOLVE_RETRY_MIN } else { DNS_TTL };
+         self.dns.insert((host.to_string(), port), (addresses.clone(), now.mono + lifetime));
+@@ -2889,6 +2906,30 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn banana_proxy_resolution_rejects_retired_settings_and_network_generation() {
++        let now = Now { mono: 1000.0, unix: 1_727_000_000.0 };
++        let mut setup = SessionSetup::new(2, SessionRole::Main, vec![]);
++        let proxy = |password: &str| ProxyConfig::Socks5 {
++            host: "proxy.example.invalid".into(), port: 1080,
++            username: Some("user".into()), password: Some(password.into()),
++        };
++        setup.proxy = Some(proxy("old"));
++        let mut runtime = SessionRuntime::new(SessionHandle(1), setup, Token(1), now, &mut OsRandom::new());
++        let poll = mio::Poll::new().unwrap();
++        let old_generation = runtime.proxy_resolution_generation;
++        assert!(runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, old_generation));
++        runtime.set_proxy(Some(proxy("new")), now, poll.registry());
++        let current_generation = runtime.proxy_resolution_generation;
++        assert!(!runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, old_generation));
++        assert!(runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, current_generation));
++        assert!(!runtime.accepts_proxy_resolution("other.example.invalid", 1080, current_generation));
++        runtime.reset_connection(now, poll.registry());
++        assert!(!runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, current_generation));
++        runtime.set_proxy(None, now, poll.registry());
++        assert!(!runtime.accepts_proxy_resolution("proxy.example.invalid", 1080, runtime.proxy_resolution_generation));
++    }
++
+     #[test]
+     fn resolved_addresses_expire_and_are_refreshed_after_every_one_failed() {
+         let now = Now { mono: 1000.0, unix: 1_727_000_000.0 };
+diff --git a/crates/mtproto-engine/src/types.rs b/crates/mtproto-engine/src/types.rs
+index d97db54..d0fdf1a 100644
+--- a/crates/mtproto-engine/src/types.rs
++++ b/crates/mtproto-engine/src/types.rs
+@@ -478,6 +478,13 @@ pub trait EngineCallbacks: Send + Sync + 'static {
+     fn on_event(&self, session: SessionHandle, event: EngineEvent);
+ 
+     fn on_log(&self, _level: LogLevel, _message: &str) {}
++
++    /// Optional host-provided encrypted DNS for an explicitly configured named TCP proxy.
++    /// The system resolver remains the fallback for absent or empty answers. No credentials
++    /// or datacenter names are passed to this callback. Called on a dedicated resolver thread.
++    fn resolve_proxy_host(&self, _host: &str, _port: u16) -> Vec<std::net::SocketAddr> {
++        Vec::new()
++    }
+ }
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+diff --git a/crates/mtproto-engine/src/worker.rs b/crates/mtproto-engine/src/worker.rs
+index deae63f..93d32a2 100644
+--- a/crates/mtproto-engine/src/worker.rs
++++ b/crates/mtproto-engine/src/worker.rs
+@@ -55,46 +55,89 @@ pub enum Command {
+     Drain(SessionHandle, f64),
+     SetNetworkAvailable { available: bool, report: u64 },
+     ResetConnections,
+-    Resolved { host: String, port: u16, addresses: Vec<std::net::SocketAddr> },
++    Resolved {
++        host: String,
++        port: u16,
++        proxy: bool,
++        query: u64,
++        addresses: Vec<std::net::SocketAddr>,
++    },
+     Shutdown,
+ }
+ 
++type ResolverWaiter = (SessionHandle, Option<u64>);
++type ResolverKey = (String, u16, bool);
++type ResolverFlight = (Vec<ResolverWaiter>, f64, u64);
++
+ struct ThreadResolver {
+     sender: Sender<Command>,
+     waker: Arc<Waker>,
+-    in_flight: HashMap<(String, u16), (Vec<SessionHandle>, f64)>,
++    callbacks: Arc<dyn EngineCallbacks>,
++    in_flight: HashMap<ResolverKey, ResolverFlight>,
++    next_query: u64,
+ }
+ 
+-impl Resolve for ThreadResolver {
+-    fn resolve(&mut self, session: SessionHandle, host: &str, port: u16) -> Resolution {
+-        let key = (host.to_string(), port);
++impl ThreadResolver {
++    fn resolve_with_scope(
++        &mut self, session: SessionHandle, host: &str, port: u16, proxy_generation: Option<u64>,
++    ) -> Resolution {
++        let proxy = proxy_generation.is_some();
++        let key = (host.to_string(), port, proxy);
++        let waiter = (session, proxy_generation);
+         let now = clock::monotonic_seconds();
+-        if let Some((waiting, started_at)) = self.in_flight.get_mut(&key) {
+-            if !waiting.contains(&session) {
+-                waiting.push(session);
++        self.next_query = self.next_query.wrapping_add(1);
++        let query = self.next_query;
++        if let Some((waiting, started_at, active_query)) = self.in_flight.get_mut(&key) {
++            // A changed proxy must not reuse the retired generation's subscription.
++            if proxy {
++                waiting.retain(|(handle, _)| *handle != session);
++            }
++            if !waiting.contains(&waiter) {
++                waiting.push(waiter);
+             }
+             if now - *started_at < crate::session_runtime::RESOLVE_WAIT {
+                 return Resolution::Pending;
+             }
+             *started_at = now;
++            *active_query = query;
+         }
+         let sender = self.sender.clone();
+         let waker = self.waker.clone();
+-        let host = host.to_string();
+-        let lookup_host = host.clone();
++        let callbacks = self.callbacks.clone();
++        let lookup_host = host.to_string();
+         let spawned = std::thread::Builder::new().name("mtproto-resolver".into()).spawn(move || {
+-            let addresses = resolve_blocking(&lookup_host, port);
+-            let _ = sender.send(Command::Resolved { host: lookup_host, port, addresses });
++            // Keep direct datacenter DNS entirely unchanged. Only explicitly configured proxy
++            // names may use the host callback; the ordinary system resolver is the fallback.
++            let mut addresses = if proxy { callbacks.resolve_proxy_host(&lookup_host, port) } else { Vec::new() };
++            addresses.retain(|address| address.port() == port && !address.ip().is_unspecified() && !address.ip().is_multicast());
++            addresses.sort_unstable();
++            addresses.dedup();
++            addresses.sort_by_key(|address| address.is_ipv6());
++            if addresses.is_empty() {
++                addresses = resolve_blocking(&lookup_host, port);
++            }
++            let _ = sender.send(Command::Resolved { host: lookup_host, port, proxy, query, addresses });
+             let _ = waker.wake();
+         });
+         if spawned.is_err() {
++            self.in_flight.remove(&key);
+             return Resolution::Resolved(Vec::new());
+         }
+-        self.in_flight.entry((host, port)).or_insert_with(|| (vec![session], now));
++        self.in_flight.entry(key).or_insert_with(|| (vec![waiter], now, query));
+         Resolution::Pending
+     }
+ }
+ 
++impl Resolve for ThreadResolver {
++    fn resolve(&mut self, session: SessionHandle, host: &str, port: u16) -> Resolution {
++        self.resolve_with_scope(session, host, port, None)
++    }
++
++    fn resolve_proxy(&mut self, session: SessionHandle, host: &str, port: u16, generation: u64) -> Resolution {
++        self.resolve_with_scope(session, host, port, Some(generation))
++    }
++}
++
+ pub struct Worker {
+     poll: Poll,
+     receiver: Receiver<Command>,
+@@ -132,7 +175,7 @@ impl Worker {
+             poll,
+             receiver,
+             wake_pending,
+-            resolver: ThreadResolver { sender, waker, in_flight: HashMap::new() },
++            resolver: ThreadResolver { sender, waker, callbacks: callbacks.clone(), in_flight: HashMap::new(), next_query: 0 },
+             sessions: HashMap::new(),
+             tokens: HashMap::new(),
+             next_token: TOKENS_PER_SESSION,
+@@ -330,6 +373,12 @@ impl Worker {
+                     self.sessions.insert(handle, runtime);
+                 }
+                 Command::Destroy(handle) => {
++                    self.resolver.in_flight.retain(|(_, _, proxy), (waiting, _, _)| {
++                        if *proxy {
++                            waiting.retain(|(session, _)| *session != handle);
++                        }
++                        !waiting.is_empty()
++                    });
+                     if let Some(mut session) = self.sessions.remove(&handle) {
+                         self.tokens.remove(&session.token());
+                         if session.shutdown(self.poll.registry(), now) {
+@@ -474,6 +523,9 @@ impl Worker {
+                     }
+                 }
+                 Command::SetNetworkAvailable { available, report } => {
++                    if self.network_available != available {
++                        self.resolver.in_flight.retain(|(_, _, proxy), _| !*proxy);
++                    }
+                     self.network_available = available;
+                     self.network_report = report;
+                     for session in self.sessions.values_mut() {
+@@ -481,20 +533,22 @@ impl Worker {
+                     }
+                 }
+                 Command::ResetConnections => {
++                    self.resolver.in_flight.retain(|(_, _, proxy), _| !*proxy);
+                     for session in self.sessions.values_mut() {
+                         session.reset_connection(now, self.poll.registry());
+                     }
+                 }
+-                Command::Resolved { host, port, addresses } => {
+-                    let waiting = self
+-                        .resolver
+-                        .in_flight
+-                        .remove(&(host.clone(), port))
+-                        .map(|(waiting, _)| waiting)
+-                        .unwrap_or_default();
+-                    for handle in waiting {
+-                        if let Some(session) = self.sessions.get_mut(&handle) {
+-                            session.on_resolved(&host, port, addresses.clone(), now);
++                Command::Resolved { host, port, proxy, query, addresses } => {
++                    let key = (host.clone(), port, proxy);
++                    // A slow completion from a replaced lookup cannot consume the new waiters.
++                    if self.resolver.in_flight.get(&key).is_some_and(|(_, _, active)| *active == query) {
++                        let waiting = self.resolver.in_flight.remove(&key).map(|(waiting, _, _)| waiting).unwrap_or_default();
++                        for (handle, generation) in waiting {
++                            if let Some(session) = self.sessions.get_mut(&handle) {
++                                if generation.is_none_or(|generation| session.accepts_proxy_resolution(&host, port, generation)) {
++                                    session.on_resolved(&host, port, addresses.clone(), now);
++                                }
++                            }
+                         }
+                     }
+                 }
+diff --git a/crates/mtproto-engine/tests/coverage_gaps.rs b/crates/mtproto-engine/tests/coverage_gaps.rs
+index 2224adc..8c4f629 100644
+--- a/crates/mtproto-engine/tests/coverage_gaps.rs
++++ b/crates/mtproto-engine/tests/coverage_gaps.rs
+@@ -292,9 +292,17 @@ fn recording_socks5(upstream: std::net::SocketAddr) -> (u16, SeenTargets) {
+ fn recording_socks5_with(
+     upstream: std::net::SocketAddr,
+     credentials: Option<(&'static str, &'static str)>,
++) -> (u16, SeenTargets) {
++    recording_socks5_with_bind(upstream, credentials, "127.0.0.1:0")
++}
++
++fn recording_socks5_with_bind(
++    upstream: std::net::SocketAddr,
++    credentials: Option<(&'static str, &'static str)>,
++    bind: &str,
+ ) -> (u16, SeenTargets) {
+     use std::io::{Read, Write};
+-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
++    let listener = std::net::TcpListener::bind(bind).unwrap();
+     let port = listener.local_addr().unwrap().port();
+     let seen = Arc::new(Mutex::new(Vec::new()));
+     let record = seen.clone();
+@@ -366,6 +374,91 @@ fn recording_socks5_with(
+     (port, seen)
+ }
+ 
++struct BananaProxyResolver {
++    collector: Collector,
++    looked_up: Mutex<Vec<String>>,
++    addresses: Vec<std::net::IpAddr>,
++}
++
++impl EngineCallbacks for BananaProxyResolver {
++    fn on_event(&self, session: SessionHandle, event: EngineEvent) {
++        self.collector.on_event(session, event);
++    }
++    fn resolve_proxy_host(&self, host: &str, port: u16) -> Vec<std::net::SocketAddr> {
++        self.looked_up.lock().unwrap().push(host.to_owned());
++        self.addresses.iter().map(|ip| std::net::SocketAddr::new(*ip, port)).collect()
++    }
++}
++
++#[test]
++fn banana_proxy_resolver_rotates_ipv4_to_ipv6_and_preserves_credentials() {
++    let key = random_key(7134);
++    let server = TestServer::start(vec![key.clone()], ServerOptions::default());
++    let (port, seen) = recording_socks5_with_bind(server.address, Some(("alice", "password")), "[::1]:0");
++    let callbacks = Arc::new(BananaProxyResolver {
++        collector: Collector::default(), looked_up: Mutex::new(Vec::new()),
++        addresses: vec!["127.0.0.2".parse().unwrap(), "::1".parse().unwrap()],
++    });
++    let engine = Engine::new(EngineConfig::default(), callbacks.clone()).unwrap();
++    let mut config = setup(server.address.port(), Some(key));
++    config.proxy = Some(ProxyConfig::Socks5 {
++        host: "proxy-only-doh.example.invalid".into(), port,
++        username: Some("alice".into()), password: Some("password".into()),
++    });
++    let session = engine.create_session(config);
++    engine.send(session, request(9134, 31));
++    assert!(callbacks.collector.wait(Duration::from_secs(25), finished(9134)));
++    assert_eq!(callbacks.collector.rpc(|event| matches!(event, RpcEvent::Completed { .. })).len(), 1);
++    assert!(!seen.lock().unwrap().is_empty(), "Authenticated IPv6 proxy received target");
++    assert!(callbacks.looked_up.lock().unwrap().iter().all(|host| host == "proxy-only-doh.example.invalid"));
++    assert!(!callbacks.looked_up.lock().unwrap().is_empty());
++    engine.shutdown();
++}
++
++#[test]
++fn banana_proxy_resolver_never_intercepts_direct_datacenter_dns() {
++    let key = random_key(7136);
++    let server = TestServer::start(vec![key.clone()], ServerOptions::default());
++    let callbacks = Arc::new(BananaProxyResolver {
++        collector: Collector::default(), looked_up: Mutex::new(Vec::new()),
++        addresses: vec!["127.0.0.2".parse().unwrap()],
++    });
++    let engine = Engine::new(EngineConfig::default(), callbacks.clone()).unwrap();
++    let mut config = setup(server.address.port(), Some(key));
++    config.addresses[0].host = "localhost".into();
++    config.proxy = None;
++    let session = engine.create_session(config);
++    engine.send(session, request(9136, 33));
++    assert!(callbacks.collector.wait(Duration::from_secs(15), finished(9136)));
++    assert_eq!(callbacks.collector.rpc(|event| matches!(event, RpcEvent::Completed { .. })).len(), 1);
++    assert!(callbacks.looked_up.lock().unwrap().is_empty(), "Direct DNS never invokes proxy DoH");
++    engine.shutdown();
++}
++
++#[test]
++fn banana_proxy_resolver_empty_answer_falls_back_to_system_without_credential_leak() {
++    let key = random_key(7135);
++    let server = TestServer::start(vec![key.clone()], ServerOptions::default());
++    let (port, seen) = recording_socks5_with(server.address, Some(("alice", "password")));
++    let callbacks = Arc::new(BananaProxyResolver {
++        collector: Collector::default(), looked_up: Mutex::new(Vec::new()), addresses: Vec::new(),
++    });
++    let engine = Engine::new(EngineConfig::default(), callbacks.clone()).unwrap();
++    let mut config = setup(server.address.port(), Some(key));
++    config.proxy = Some(ProxyConfig::Socks5 {
++        host: "localhost".into(), port,
++        username: Some("alice".into()), password: Some("password".into()),
++    });
++    let session = engine.create_session(config);
++    engine.send(session, request(9135, 32));
++    assert!(callbacks.collector.wait(Duration::from_secs(15), finished(9135)));
++    assert_eq!(callbacks.collector.rpc(|event| matches!(event, RpcEvent::Completed { .. })).len(), 1);
++    assert!(!seen.lock().unwrap().is_empty());
++    assert!(callbacks.looked_up.lock().unwrap().iter().all(|host| host == "localhost"));
++    assert!(!callbacks.looked_up.lock().unwrap().is_empty());
++    engine.shutdown();
++}
++
+ #[test]
+ fn a_socks5_proxy_is_given_names_and_ipv6_addresses_as_they_are() {
+     let key = random_key(7103);
+diff --git a/crates/mtproto-ffi/include/mtproto_engine.h b/crates/mtproto-ffi/include/mtproto_engine.h
+index a812881..6279409 100644
+--- a/crates/mtproto-ffi/include/mtproto_engine.h
++++ b/crates/mtproto-ffi/include/mtproto_engine.h
+@@ -278,7 +278,19 @@ typedef struct {
+ typedef void (*MTEventCallback)(void *context, MTSessionHandle session, const MTEvent *event);
+ typedef void (*MTLogCallback)(void *context, int32_t level, MTString message);
+ 
++/* A caller-owned address entry, family 4/6, bytes in network order. */
++typedef struct {
++    uint8_t family;
++    uint8_t bytes[16];
++} MTProxyResolvedAddress;
++/* Called only for a configured nonliteral TCP proxy host on a dedicated resolver thread.
++   Fill at most capacity entries and return their count. Empty means use system DNS. */
++typedef size_t (*MTProxyResolveCallback)(void *context, MTString host, uint16_t port,
++                                         MTProxyResolvedAddress *answers, size_t capacity);
++
+ MTEngine *mt_engine_create(uint32_t worker_threads, void *context, MTEventCallback on_event, MTLogCallback on_log);
++MTEngine *mt_engine_create_with_proxy_resolver(uint32_t worker_threads, void *context, MTEventCallback on_event,
++                                               MTLogCallback on_log, MTProxyResolveCallback resolver);
+ void mt_engine_destroy(MTEngine *engine);
+ MTRequestId mt_engine_next_request_id(MTEngine *engine);
+ void mt_engine_set_network_available(MTEngine *engine, uint8_t available);
+diff --git a/crates/mtproto-ffi/src/lib.rs b/crates/mtproto-ffi/src/lib.rs
+index 62863ec..25dfe0d 100644
+--- a/crates/mtproto-ffi/src/lib.rs
++++ b/crates/mtproto-ffi/src/lib.rs
+@@ -2,7 +2,7 @@
+ #![allow(clippy::missing_safety_doc)]
+ 
+ use std::ffi::c_void;
+-use std::sync::Arc;
++use std::sync::{Arc, RwLock};
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
+ use zeroize::Zeroize;
+@@ -21,7 +21,7 @@ use mtproto_engine::{
+     TransportPreference, WebEndpoint,
+ };
+ 
+-pub const ABI_VERSION: u32 = 5;
++pub const ABI_VERSION: u32 = 6;
+ 
+ /// `MTEvent.flags` of `MTEventKindReleased`: the request may have reached the server.
+ pub const RELEASED_MAY_HAVE_RUN: u32 = 1 << 0;
+@@ -55,6 +55,18 @@ pub struct MTString {
+     pub length: usize,
+ }
+ 
++/// Caller-owned fixed-size address result; family is 4 or 6, bytes in network order.
++#[repr(C)]
++#[derive(Clone, Copy)]
++pub struct MTProxyResolvedAddress {
++    pub family: u8,
++    pub bytes: [u8; 16],
++}
++
++pub type MTProxyResolveCallback = Option<unsafe extern "C" fn(
++    *mut c_void, MTString, u16, *mut MTProxyResolvedAddress, usize,
++) -> usize>;
++
+ #[repr(C)]
+ #[derive(Clone, Copy)]
+ pub struct MTSaltEntry {
+@@ -236,6 +248,8 @@ struct Bridge {
+     context: ContextPointer,
+     on_event: MTEventCallback,
+     on_log: MTLogCallback,
++    on_proxy_resolve: MTProxyResolveCallback,
++    proxy_resolve_lifetime: RwLock<()>,
+     closed: AtomicBool,
+ }
+ 
+@@ -298,6 +312,27 @@ fn blank(kind: u32) -> MTEvent {
+ }
+ 
+ impl EngineCallbacks for Bridge {
++    fn resolve_proxy_host(&self, host: &str, port: u16) -> Vec<std::net::SocketAddr> {
++        let Some(callback) = self.on_proxy_resolve else { return Vec::new() };
++        let Ok(_lifetime) = self.proxy_resolve_lifetime.read() else { return Vec::new() };
++        if self.closed.load(Ordering::Acquire) {
++            return Vec::new();
++        }
++        let mut answers = [MTProxyResolvedAddress { family: 0, bytes: [0; 16] }; 16];
++        let count = unsafe { callback(self.context.0, string_ref(host), port, answers.as_mut_ptr(), answers.len()) };
++        if count > answers.len() || self.closed.load(Ordering::Acquire) {
++            return Vec::new();
++        }
++        answers[..count].iter().filter_map(|answer| {
++            let ip = match answer.family {
++                4 => std::net::IpAddr::V4(std::net::Ipv4Addr::new(answer.bytes[0], answer.bytes[1], answer.bytes[2], answer.bytes[3])),
++                6 => std::net::IpAddr::V6(std::net::Ipv6Addr::from(answer.bytes)),
++                _ => return None,
++            };
++            Some(std::net::SocketAddr::new(ip, port))
++        }).collect()
++    }
++
+     fn on_event(&self, session: SessionHandle, event: EngineEvent) {
+         match event {
+             EngineEvent::Rpc(event) => self.on_rpc_event(session, event),
+@@ -711,13 +746,25 @@ pub unsafe extern "C" fn mt_engine_create(
+     context: *mut c_void,
+     on_event: MTEventCallback,
+     on_log: MTLogCallback,
++) -> *mut MTEngine {
++    unsafe { mt_engine_create_with_proxy_resolver(worker_threads, context, on_event, on_log, None) }
++}
++
++/// The resolver callback receives only named explicitly configured proxy hosts, on a
++/// dedicated resolver thread, and writes at most capacity addresses into caller-owned storage.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn mt_engine_create_with_proxy_resolver(
++    worker_threads: u32,
++    context: *mut c_void,
++    on_event: MTEventCallback,
++    on_log: MTLogCallback,
++    on_proxy_resolve: MTProxyResolveCallback,
+ ) -> *mut MTEngine {
+     let mut config = EngineConfig::default();
+     if worker_threads > 0 {
+         config.worker_threads = worker_threads as usize;
+     }
+-    let bridge =
+-        Arc::new(Bridge { context: ContextPointer(context), on_event, on_log, closed: AtomicBool::new(false) });
++    let bridge = Arc::new(Bridge { context: ContextPointer(context), on_event, on_log, on_proxy_resolve, proxy_resolve_lifetime: RwLock::new(()), closed: AtomicBool::new(false) });
+     match Engine::new(config, bridge.clone()) {
+         Ok(engine) => Box::into_raw(Box::new(MTEngine { engine, bridge })),
+         Err(_) => std::ptr::null_mut(),
+@@ -731,6 +778,11 @@ pub unsafe extern "C" fn mt_engine_destroy(pointer: *mut MTEngine) {
+     }
+     let engine = unsafe { Box::from_raw(pointer) };
+     engine.bridge.closed.store(true, Ordering::Release);
++    // Detached resolver threads may still be completing. Quiesce every foreign callback before
++    // returning; the host may free its context after destroy. Do not call destroy in a resolver callback.
++    {
++        let _wait_for_resolver = engine.bridge.proxy_resolve_lifetime.write();
++    }
+     engine.engine.shutdown();
+ }
+ 
+@@ -1258,3 +1310,38 @@ pub unsafe extern "C" fn mt_buffer_free(buffer: *mut MTBuffer) {
+         drop(unsafe { Box::from_raw(buffer) });
+     }
+ }
++
++
++#[cfg(test)]
++mod banana_proxy_resolver_tests {
++    use super::*;
++
++    unsafe extern "C" fn valid(_: *mut c_void, _: MTString, port: u16, out: *mut MTProxyResolvedAddress, capacity: usize) -> usize {
++        assert_eq!(port, 1080);
++        assert!(capacity >= 3);
++        unsafe {
++            *out = MTProxyResolvedAddress { family: 4, bytes: [127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
++            *out.add(1) = MTProxyResolvedAddress { family: 99, bytes: [0; 16] };
++            *out.add(2) = MTProxyResolvedAddress { family: 6, bytes: std::net::Ipv6Addr::LOCALHOST.octets() };
++        }
++        3
++    }
++    unsafe extern "C" fn invalid_count(_: *mut c_void, _: MTString, _: u16, _: *mut MTProxyResolvedAddress, capacity: usize) -> usize {
++        capacity + 1
++    }
++
++    #[test]
++    fn banana_proxy_resolver_ffi_validates_family_count_and_closed_lifetime() {
++        let mut bridge = Bridge {
++            context: ContextPointer(std::ptr::null_mut()), on_event: None, on_log: None,
++            on_proxy_resolve: Some(valid), proxy_resolve_lifetime: RwLock::new(()), closed: AtomicBool::new(false),
++        };
++        assert_eq!(bridge.resolve_proxy_host("example.invalid", 1080),
++            vec!["127.0.0.1:1080".parse().unwrap(), "[::1]:1080".parse().unwrap()]);
++        bridge.on_proxy_resolve = Some(invalid_count);
++        assert!(bridge.resolve_proxy_host("example.invalid", 1080).is_empty());
++        bridge.closed.store(true, Ordering::Release);
++        bridge.on_proxy_resolve = Some(valid);
++        assert!(bridge.resolve_proxy_host("example.invalid", 1080).is_empty());
++    }
++}
+diff --git a/crates/mtproto-ffi/tests/ffi.rs b/crates/mtproto-ffi/tests/ffi.rs
+index d0da713..bc9cd4c 100644
+--- a/crates/mtproto-ffi/tests/ffi.rs
++++ b/crates/mtproto-ffi/tests/ffi.rs
+@@ -51,7 +51,7 @@ fn c_abi_end_to_end() {
+     let sink: &'static Sink = Box::leak(Box::default());
+     let engine = unsafe { mt_engine_create(2, sink as *const Sink as *mut c_void, Some(on_event), None) };
+     assert!(!engine.is_null());
+-    assert_eq!(mt_engine_abi_version(), 5);
++    assert_eq!(mt_engine_abi_version(), 6);
+     let host = server.address.ip().to_string();
+     let address = MTAddress { host: string(&host), port: server.address.port(), secret: bytes(&[]) };
+     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+diff --git a/crates/mtproto-ffi/tests/ffi_drain.rs b/crates/mtproto-ffi/tests/ffi_drain.rs
+index 8a9c32b..f8be74d 100644
+--- a/crates/mtproto-ffi/tests/ffi_drain.rs
++++ b/crates/mtproto-ffi/tests/ffi_drain.rs
+@@ -155,5 +155,5 @@ fn the_header_declares_the_drain_abi() {
+     assert!(header.contains("MTReleasedMayHaveRun = 1 << 0,"));
+     assert!(header.contains("void mt_session_drain(MTEngine *engine, MTSessionHandle session, double deadline);"));
+     assert_eq!(RELEASED_MAY_HAVE_RUN, 1);
+-    assert_eq!(mt_engine_abi_version(), 5);
++    assert_eq!(mt_engine_abi_version(), 6);
+ }
