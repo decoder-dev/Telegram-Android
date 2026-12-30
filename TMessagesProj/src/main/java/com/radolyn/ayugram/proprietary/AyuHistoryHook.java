@@ -22,6 +22,7 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 public abstract class AyuHistoryHook {
     public static void doHook(
         int currentAccount,
@@ -34,8 +35,8 @@ public abstract class AyuHistoryHook {
         long topicId,
         boolean isSecretChat
     ) {
-        Iterator<TLRPC.User> it;
-        Iterator<TLRPC.Chat> it2;
+        Iterator<TLGen_User> it;
+        Iterator<TLGen_Chat> it2;
         MessagesStorage messagesStorage = MessagesStorage.getInstance(currentAccount);
         long currentClientUserId = UserConfig.getInstance(currentAccount).clientUserId;
         AyuMessagesController ayuMessagesController = AyuMessagesController.getInstance();
@@ -94,8 +95,8 @@ public abstract class AyuHistoryHook {
                 }
             }
         }
-        ArrayList<TLRPC.User> someUsersFrom_usersAndChatsFromDeletedMessages = new ArrayList<>();
-        ArrayList<TLRPC.Chat> deletedChats = new ArrayList<>();
+        ArrayList<TLGen_User> someUsersFrom_usersAndChatsFromDeletedMessages = new ArrayList<>();
+        ArrayList<TLGen_Chat> deletedChats = new ArrayList<>();
         try {
             if (!usersToLoad.isEmpty()) {
                 messagesStorage.getUsersInternal(usersToLoad, someUsersFrom_usersAndChatsFromDeletedMessages);
@@ -114,12 +115,12 @@ public abstract class AyuHistoryHook {
         LongSparseArray newMessageObjectChats = new LongSparseArray();
         it = someUsersFrom_usersAndChatsFromDeletedMessages.iterator();
         while (it.hasNext()) {
-            TLRPC.User next = it.next();
+            TLGen_User next = it.next();
             newMessageObjectUsers.put(next.id, next);
         }
         it2 = deletedChats.iterator();
         while (it2.hasNext()) {
-            TLRPC.Chat next2 = it2.next();
+            TLGen_Chat next2 = it2.next();
             newMessageObjectChats.put(next2.id, next2);
         }
         Comparator comparator2 = new Comparator() { // from class: com.radolyn.ayugram.proprietary.AyuHistoryHook$$ExternalSyntheticLambda0
@@ -230,7 +231,7 @@ public abstract class AyuHistoryHook {
         AyuMessageUtils.map(deletedMessageFull.message, tLRPC$TL_message, i);
         List list = deletedMessageFull.reactions;
         if (list != null && !list.isEmpty()) {
-            tLRPC$TL_message.reactions = new TLRPC.TL_messageReactions();
+            tLRPC$TL_message.reactions = new TLGen_MessageReactions_messageReactions();
             int i2 = 0;
             for (DeletedMessageReaction deletedMessageReaction : deletedMessageFull.reactions) {
                 TLRPC.TL_reactionCount tLRPC$TL_reactionCount = new TLRPC.TL_reactionCount();

@@ -1,7 +1,7 @@
 package org.telegram.tgnet;
 
 import org.junit.Test;
-import org.telegram.tgnet.tl.TL_iv;
+import org.telegram.tlgen.*;
 
 import static org.junit.Assert.*;
 
@@ -19,7 +19,7 @@ public class MessageSerializationTest {
     private StoredMessage message() {
         StoredMessage message = new StoredMessage();
         message.id = 123;
-        message.peer_id = new TLRPC.TL_peerUser();
+        message.peer_id = new TLGen_Peer_peerUser();
         message.peer_id.user_id = 456;
         message.date = 1793193600;
         message.message = "photo caption";
@@ -44,7 +44,7 @@ public class MessageSerializationTest {
     @Test
     public void richMessageIsWrittenBeforeLocalMetadata() {
         StoredMessage original = message();
-        original.rich_message = new TL_iv.RichMessage();
+        original.rich_message = new TLGen_RichMessage();
         original.rich_message.rtl = true;
         original.rich_message.part = true;
         TLRPC.TL_message copy = roundTrip(original);
@@ -66,7 +66,7 @@ public class MessageSerializationTest {
         original.paid_message_stars = 4000000000L;
         original.schedule_repeat_period = 86400;
         original.summary_from_language = "ru";
-        original.rich_message = new TL_iv.RichMessage();
+        original.rich_message = new TLGen_RichMessage();
         TLRPC.TL_message copy = roundTrip(original);
         assertEquals(original.quick_reply_shortcut_id, copy.quick_reply_shortcut_id);
         assertEquals(original.effect, copy.effect);

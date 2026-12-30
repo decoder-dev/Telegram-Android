@@ -13,6 +13,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -32,7 +33,7 @@ public final class GiftHistory {
 
     private GiftHistory() { }
 
-    private static String key(TL_stars.SavedStarGift gift) {
+    private static String key(TLGen_SavedStarGift gift) {
         if (gift == null || gift.gift == null) throw new IllegalArgumentException("Missing gift");
         if (gift.gift instanceof TL_stars.TL_starGiftUnique) return "unique:" + gift.gift.id;
         if (gift.saved_id != 0) return "saved:" + gift.saved_id;
@@ -42,33 +43,33 @@ public final class GiftHistory {
     }
 
     /** A short or duplicated paginated list is not evidence of disappearance. */
-    public static boolean isComplete(List<TL_stars.SavedStarGift> current, int serverCount) {
+    public static boolean isComplete(List<TLGen_SavedStarGift> current, int serverCount) {
         if (serverCount < 0 || serverCount > MAX_GIFTS || current.size() != serverCount) return false;
         HashSet<String> seen = new HashSet<>();
-        for (TL_stars.SavedStarGift gift : current) {
+        for (TLGen_SavedStarGift gift : current) {
             if (gift == null || gift.gift == null || !seen.add(key(gift))) return false;
         }
         return true;
     }
 
-    public static ArrayList<TL_stars.SavedStarGift> missing(List<TL_stars.SavedStarGift> previous,
-                                                            List<TL_stars.SavedStarGift> current) {
+    public static ArrayList<TLGen_SavedStarGift> missing(List<TLGen_SavedStarGift> previous,
+                                                            List<TLGen_SavedStarGift> current) {
         HashSet<String> present = new HashSet<>();
-        for (TL_stars.SavedStarGift gift : current) present.add(key(gift));
-        ArrayList<TL_stars.SavedStarGift> result = new ArrayList<>();
-        for (TL_stars.SavedStarGift gift : previous) {
+        for (TLGen_SavedStarGift gift : current) present.add(key(gift));
+        ArrayList<TLGen_SavedStarGift> result = new ArrayList<>();
+        for (TLGen_SavedStarGift gift : previous) {
             if (!present.add(key(gift))) continue;
             // Upgrades can change the reference. A matching original gift is not gone.
             boolean upgraded = false;
             if (!(gift.gift instanceof TL_stars.TL_starGiftUnique)) {
-                for (TL_stars.SavedStarGift candidate : current) {
+                for (TLGen_SavedStarGift candidate : current) {
                     if (!(candidate.gift instanceof TL_stars.TL_starGiftUnique) || candidate.gift.gift_id != gift.gift.id) continue;
                     int originalDate = candidate.date;
-                    org.telegram.tgnet.TLRPC.Peer sender = candidate.from_id;
-                    for (TL_stars.StarGiftAttribute attribute : candidate.gift.attributes) {
-                        if (attribute instanceof TL_stars.starGiftAttributeOriginalDetails) {
-                            originalDate = ((TL_stars.starGiftAttributeOriginalDetails) attribute).date;
-                            sender = ((TL_stars.starGiftAttributeOriginalDetails) attribute).sender_id;
+                    TLGen_Peer sender = candidate.from_id;
+                    for (TLGen_StarGiftAttribute attribute : candidate.gift.attributes) {
+                        if (attribute instanceof TLGen_StarGiftAttribute_starGiftAttributeOriginalDetails) {
+                            originalDate = ((TLGen_StarGiftAttribute_starGiftAttributeOriginalDetails) attribute).date;
+                            sender = ((TLGen_StarGiftAttribute_starGiftAttributeOriginalDetails) attribute).sender_id;
                             break;
                         }
                     }
@@ -98,21 +99,21 @@ public final class GiftHistory {
         });
     }
 
-    public static void reconcile(int account, long peer, List<TL_stars.SavedStarGift> current,
-                                 int serverCount, Consumer<ArrayList<TL_stars.SavedStarGift>> callback) {
+    public static void reconcile(int account, long peer, List<TLGen_SavedStarGift> current,
+                                 int serverCount, Consumer<ArrayList<TLGen_SavedStarGift>> callback) {
         final long owner = UserConfig.getInstance(account).getClientUserId();
         if (owner == 0 || peer == 0 || peer == owner || !isComplete(current, serverCount)
                 || !BananaHooks.showDisappearedGifts(account)) return;
         final boolean test = ConnectionsManager.getInstance(account).isTestBackend();
         final long generation = generations.get(account);
-        final ArrayList<TL_stars.SavedStarGift> snapshot = new ArrayList<>(current);
+        final ArrayList<TLGen_SavedStarGift> snapshot = new ArrayList<>(current);
         queue.postRunnable(() -> {
             if (!active(account, owner, test, generation)) return;
             try {
                 File dir = directory(account);
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("Gift cache directory unavailable");
                 AtomicFile file = new AtomicFile(new File(dir, owner + "-" + test + "-" + peer + ".json"));
-                ArrayList<TL_stars.SavedStarGift> previous = new ArrayList<>();
+                ArrayList<TLGen_SavedStarGift> previous = new ArrayList<>();
                 if (file.getBaseFile().isFile()) {
                     try {
                         if (file.getBaseFile().length() > MAX_BYTES) throw new java.io.IOException("Gift cache too large");
@@ -120,7 +121,7 @@ public final class GiftHistory {
                         if (stored.length() > MAX_GIFTS + MAX_MISSING) throw new java.io.IOException("Too many cached gifts");
                         for (int i = 0; i < stored.length(); i++) {
                             SerializedData data = new SerializedData(Base64.decode(stored.getString(i), Base64.NO_WRAP));
-                            try { previous.add(TL_stars.SavedStarGift.TLdeserialize(data, data.readInt32(true), true)); }
+                            try { previous.add(TLGen_SavedStarGift.TLdeserialize(data, data.readInt32(true), true)); }
                             finally { data.cleanup(); }
                         }
                     } catch (Exception corrupt) {
@@ -128,11 +129,11 @@ public final class GiftHistory {
                         FileLog.e("BananaGram: invalid gift snapshot discarded");
                     }
                 }
-                ArrayList<TL_stars.SavedStarGift> disappeared = missing(previous, snapshot);
-                ArrayList<TL_stars.SavedStarGift> retained = new ArrayList<>(snapshot);
+                ArrayList<TLGen_SavedStarGift> disappeared = missing(previous, snapshot);
+                ArrayList<TLGen_SavedStarGift> retained = new ArrayList<>(snapshot);
                 retained.addAll(disappeared);
                 JSONArray encoded = new JSONArray();
-                for (TL_stars.SavedStarGift gift : retained) {
+                for (TLGen_SavedStarGift gift : retained) {
                     SerializedData data = new SerializedData();
                     try { gift.serializeToStream(data); encoded.put(Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP)); }
                     finally { data.cleanup(); }

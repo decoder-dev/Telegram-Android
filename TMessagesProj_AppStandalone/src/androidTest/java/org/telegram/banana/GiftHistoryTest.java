@@ -10,6 +10,7 @@ import org.telegram.messenger.banana.BananaConfig;
 import org.telegram.messenger.banana.GiftHistory;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -19,8 +20,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
 
 public class GiftHistoryTest {
-    private static TL_stars.SavedStarGift gift(long id) {
-        TL_stars.SavedStarGift saved = new TL_stars.TL_savedStarGift();
+    private static TLGen_SavedStarGift gift(long id) {
+        TLGen_SavedStarGift saved = new TLGen_SavedStarGift_savedStarGift();
         saved.gift = new TL_stars.TL_starGiftUnique();
         saved.gift.id = id;
         saved.gift.slug = "Fixture-" + id;
@@ -31,7 +32,7 @@ public class GiftHistoryTest {
 
     @Test
     public void partialAndDuplicatePagesCannotDeclareGiftsMissing() {
-        TL_stars.SavedStarGift a = gift(1), b = gift(2);
+        TLGen_SavedStarGift a = gift(1), b = gift(2);
         assertFalse(GiftHistory.isComplete(Collections.singletonList(a), 2));
         assertFalse(GiftHistory.isComplete(Arrays.asList(a, a), 2));
         assertFalse(GiftHistory.isComplete(Collections.singletonList(a), 1001));
@@ -43,20 +44,20 @@ public class GiftHistoryTest {
 
     @Test
     public void upgradeIsNotReportedAsADisappearedGift() {
-        TL_stars.SavedStarGift original = new TL_stars.TL_savedStarGift();
+        TLGen_SavedStarGift original = new TLGen_SavedStarGift_savedStarGift();
         original.gift = new TL_stars.TL_starGift(); original.gift.id = 50; original.date = 100;
-        TL_stars.SavedStarGift upgraded = gift(51); upgraded.gift.gift_id = 50;
+        TLGen_SavedStarGift upgraded = gift(51); upgraded.gift.gift_id = 50;
         assertTrue(GiftHistory.missing(Collections.singletonList(original), Collections.singletonList(upgraded)).isEmpty());
         upgraded.date = 500;
-        TL_stars.starGiftAttributeOriginalDetails details = new TL_stars.starGiftAttributeOriginalDetails();
+        TLGen_StarGiftAttribute_starGiftAttributeOriginalDetails details = new TLGen_StarGiftAttribute_starGiftAttributeOriginalDetails();
         details.date = original.date;
         upgraded.gift.attributes.add(details);
         assertTrue(GiftHistory.missing(Collections.singletonList(original), Collections.singletonList(upgraded)).isEmpty());
     }
 
-    private ArrayList<TL_stars.SavedStarGift> observe(TL_stars.SavedStarGift... gifts) throws Exception {
+    private ArrayList<TLGen_SavedStarGift> observe(TLGen_SavedStarGift... gifts) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
-        AtomicReference<ArrayList<TL_stars.SavedStarGift>> result = new AtomicReference<>();
+        AtomicReference<ArrayList<TLGen_SavedStarGift>> result = new AtomicReference<>();
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> GiftHistory.reconcile(0, 123456789,
                 Arrays.asList(gifts), gifts.length, value -> { result.set(value); done.countDown(); }));
         assertTrue("Gift history IO did not complete", done.await(10, TimeUnit.SECONDS));
@@ -71,14 +72,14 @@ public class GiftHistoryTest {
         String key = BananaConfig.Option.SHOW_DISAPPEARED_GIFTS.key;
         Object old = prefs.getAll().get(key);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            TLRPC.User fake = new TLRPC.TL_user(); fake.id = 987654321;
+            TLGen_User fake = new TLGen_User_user(); fake.id = 987654321;
             UserConfig.getInstance(0).setCurrentUser(fake);
             BananaConfig.set(0, BananaConfig.Option.SHOW_DISAPPEARED_GIFTS, true);
             GiftHistory.clear(0);
         });
         try {
             assertTrue(observe(gift(1), gift(2)).isEmpty());
-            ArrayList<TL_stars.SavedStarGift> missing = observe(gift(2));
+            ArrayList<TLGen_SavedStarGift> missing = observe(gift(2));
             assertEquals(1, missing.size()); assertEquals(1, missing.get(0).gift.id);
             assertEquals(1, observe(gift(2)).size());
             assertTrue(observe(gift(1), gift(2)).isEmpty());

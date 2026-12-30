@@ -4,6 +4,7 @@ import org.junit.Test;
 import org.telegram.messenger.*;
 import org.telegram.messenger.banana.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import java.io.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -25,7 +26,7 @@ public class OfflineVoiceTest {
    else BananaOfflineVoice.download("en",new BananaOfflineVoice.DownloadListener(){public void onProgress(long n,long total){}public void onDone(boolean ok){ready.set(ok);model.countDown();}});
    assertTrue("Model download must finish",model.await(6,TimeUnit.MINUTES));assertTrue(ready.get());
    try(InputStream input=instrumentation.getContext().getAssets().open("voice-fixture.ogg");OutputStream output=new FileOutputStream(file)){byte[] buffer=new byte[8192];int n;while((n=input.read(buffer))!=-1)output.write(buffer,0,n);}
-   TLRPC.TL_message message=new TLRPC.TL_message();message.id=1;message.message="";message.date=1;message.peer_id=new TLRPC.TL_peerUser();message.peer_id.user_id=1;message.attachPath=file.getAbsolutePath();
+   TLRPC.TL_message message=new TLRPC.TL_message();message.id=1;message.message="";message.date=1;message.peer_id=new TLGen_Peer_peerUser();message.peer_id.user_id=1;message.attachPath=file.getAbsolutePath();
    MessageObject object=new MessageObject(0,message,false,false);
    CountDownLatch recognized=new CountDownLatch(1);AtomicReference<String> text=new AtomicReference<>();
    BananaOfflineVoice.transcribe(object,result->{text.set(result);recognized.countDown();});

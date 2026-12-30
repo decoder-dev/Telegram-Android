@@ -21,6 +21,7 @@ import com.radolyn.ayugram.messages.AyuMessagesController;
 import com.radolyn.ayugram.proprietary.AyuMessageUtils;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -59,10 +60,10 @@ public class AyuMessageHistory extends BaseFragment implements NotificationCente
         String name = LocaleController.getString("EditsHistoryTitle", R.string.EditsHistoryTitle);
         if (firstMsg != null) {
             var peer = getMessagesController().getUserOrChat(firstMsg.dialogId);
-            if (peer instanceof TLRPC.User) {
-                name = ((TLRPC.User) peer).first_name;
-            } else if (peer instanceof TLRPC.Chat) {
-                name = ((TLRPC.Chat) peer).title;
+            if (peer instanceof TLGen_User) {
+                name = ((TLGen_User) peer).first_name;
+            } else if (peer instanceof TLGen_Chat) {
+                name = ((TLGen_Chat) peer).title;
             }
         }
 

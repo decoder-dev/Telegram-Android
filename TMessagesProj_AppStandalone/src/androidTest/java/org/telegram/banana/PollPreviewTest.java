@@ -8,6 +8,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.banana.BananaConfig;
 import org.telegram.messenger.banana.BananaHooks;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import static org.junit.Assert.*;
 
 public class PollPreviewTest {
@@ -20,12 +21,12 @@ public class PollPreviewTest {
             try {
                 TLRPC.TL_message raw = new TLRPC.TL_message();
                 raw.id = 42; raw.message = "";
-                raw.peer_id = new TLRPC.TL_peerUser(); raw.peer_id.user_id = 42;
+                raw.peer_id = new TLGen_Peer_peerUser(); raw.peer_id.user_id = 42;
                 TLRPC.TL_messageMediaPoll media = new TLRPC.TL_messageMediaPoll();
                 raw.media = media;
-                media.poll = new TLRPC.TL_poll(); media.poll.id = 42;
+                media.poll = new TLGen_Poll_poll(); media.poll.id = 42;
                 media.poll.question.text = "Choose";
-                media.results = new TLRPC.TL_pollResults();
+                media.results = new TLGen_PollResults_pollResults();
                 MessageObject message = new MessageObject(0, raw, false, false);
                 BananaConfig.set(0, BananaConfig.Option.POLL_RESULTS_BEFORE_VOTING, true);
                 assertTrue(BananaHooks.previewPollResults(0, message));

@@ -7,7 +7,7 @@ import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.banana.BananaConfig;
 import org.telegram.messenger.banana.BananaHooks;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import static org.junit.Assert.*;
 
 public class MentionPingTest {
@@ -18,10 +18,10 @@ public class MentionPingTest {
             String key = BananaConfig.Option.REMOVE_PINGS.key;
             Object old = prefs.getAll().get(key);
             MessagesController controller = MessagesController.getInstance(0);
-            TLRPC.Chat group = new TLRPC.TL_chat(); group.id = 42;
-            TLRPC.Chat previous = controller.getChats().put(42L, group);
+            TLGen_Chat group = new TLGen_Chat_chat(); group.id = 42;
+            TLGen_Chat previous = controller.getChats().put(42L, group);
             try {
-                TLRPC.Dialog dialog = new TLRPC.TL_dialog();
+                TLGen_Dialog dialog = new TLGen_Dialog_dialog();
                 dialog.id = -42; dialog.unread_mentions_count = 1;
                 MessagesController.DialogFilter filter = new MessagesController.DialogFilter();
                 filter.flags = MessagesController.DIALOG_FILTER_FLAG_GROUPS | MessagesController.DIALOG_FILTER_FLAG_EXCLUDE_READ;

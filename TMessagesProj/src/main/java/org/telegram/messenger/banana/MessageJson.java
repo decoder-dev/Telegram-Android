@@ -3,6 +3,7 @@ package org.telegram.messenger.banana;
 import com.google.gson.GsonBuilder;
 
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.Map;
@@ -12,16 +13,16 @@ import java.util.TreeMap;
 public final class MessageJson {
     private MessageJson() {}
 
-    static long botApiId(TLRPC.Peer peer) {
-        if (peer instanceof TLRPC.TL_peerChannel) return -(1000000000000L + peer.channel_id);
-        if (peer instanceof TLRPC.TL_peerChat) return -peer.chat_id;
+    static long botApiId(TLGen_Peer peer) {
+        if (peer instanceof TLGen_Peer_peerChannel) return -(1000000000000L + peer.channel_id);
+        if (peer instanceof TLGen_Peer_peerChat) return -peer.chat_id;
         return peer != null ? peer.user_id : 0;
     }
 
-    static Map<String, Object> peer(TLRPC.Peer peer) {
+    static Map<String, Object> peer(TLGen_Peer peer) {
         Map<String, Object> map = new TreeMap<>();
         map.put("id", botApiId(peer));
-        map.put("type", peer instanceof TLRPC.TL_peerChannel ? "channel" : peer instanceof TLRPC.TL_peerChat ? "group" : "user");
+        map.put("type", peer instanceof TLGen_Peer_peerChannel ? "channel" : peer instanceof TLGen_Peer_peerChat ? "group" : "user");
         return map;
     }
 

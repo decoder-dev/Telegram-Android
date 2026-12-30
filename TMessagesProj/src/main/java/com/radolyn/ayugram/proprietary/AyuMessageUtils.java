@@ -32,6 +32,7 @@ import org.telegram.messenger.secretmedia.EncryptedFileInputStream;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 /* loaded from: classes.dex */
 public abstract class AyuMessageUtils {
     public static ArrayList deserializeMultiple(byte[] bArr, Function<NativeByteBuffer, TLObject> function) {
@@ -85,11 +86,11 @@ public abstract class AyuMessageUtils {
         tLRPC$Message.edit_date = ayuMessageBase.editDate;
         tLRPC$Message.views = ayuMessageBase.views;
         if ((i4 & 4) != 0) {
-            TLRPC.TL_messageFwdHeader tLRPC$TL_messageFwdHeader = new TLRPC.TL_messageFwdHeader();
+            TLGen_MessageFwdHeader_messageFwdHeader tLRPC$TL_messageFwdHeader = new TLGen_MessageFwdHeader_messageFwdHeader();
             tLRPC$Message.fwd_from = tLRPC$TL_messageFwdHeader;
             tLRPC$TL_messageFwdHeader.flags = ayuMessageBase.fwdFlags;
             tLRPC$TL_messageFwdHeader.from_id = messagesController.getPeer(ayuMessageBase.fwdFromId);
-            TLRPC.MessageFwdHeader tLRPC$MessageFwdHeader = tLRPC$Message.fwd_from;
+            TLGen_MessageFwdHeader tLRPC$MessageFwdHeader = tLRPC$Message.fwd_from;
             tLRPC$MessageFwdHeader.from_name = ayuMessageBase.fwdName;
             tLRPC$MessageFwdHeader.date = ayuMessageBase.fwdDate;
             tLRPC$MessageFwdHeader.post_author = ayuMessageBase.fwdPostAuthor;
@@ -129,11 +130,11 @@ public abstract class AyuMessageUtils {
         ayuMessageBase.flags = message.flags;
         ayuMessageBase.editDate = message.edit_date;
         ayuMessageBase.views = message.views;
-        TLRPC.MessageFwdHeader tLRPC$MessageFwdHeader = message.fwd_from;
+        TLGen_MessageFwdHeader tLRPC$MessageFwdHeader = message.fwd_from;
         if (tLRPC$MessageFwdHeader != null) {
             ayuMessageBase.fwdFlags = tLRPC$MessageFwdHeader.flags;
             ayuMessageBase.fwdFromId = MessageObject.getPeerId(tLRPC$MessageFwdHeader.from_id);
-            TLRPC.MessageFwdHeader tLRPC$MessageFwdHeader2 = message.fwd_from;
+            TLGen_MessageFwdHeader tLRPC$MessageFwdHeader2 = message.fwd_from;
             ayuMessageBase.fwdName = tLRPC$MessageFwdHeader2.from_name;
             ayuMessageBase.fwdDate = tLRPC$MessageFwdHeader2.date;
             ayuMessageBase.fwdPostAuthor = tLRPC$MessageFwdHeader2.post_author;
@@ -404,7 +405,7 @@ public abstract class AyuMessageUtils {
             if (DialogObject.isUserDialog(ayuSavePreferences.getDialogId())) {
                 return AyuConfig.saveMediaInPrivateChats;
             }
-            TLRPC.Chat chat = MessagesController.getInstance(ayuSavePreferences.getAccountId()).getChat(Long.valueOf(Math.abs(ayuSavePreferences.getDialogId())));
+            TLGen_Chat chat = MessagesController.getInstance(ayuSavePreferences.getAccountId()).getChat(Long.valueOf(Math.abs(ayuSavePreferences.getDialogId())));
             if (chat == null) {
                 Log.e("AyuGram", "chat is null so saving media just in case");
                 return true;

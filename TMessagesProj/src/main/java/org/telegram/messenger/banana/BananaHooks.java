@@ -20,6 +20,7 @@ import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -208,7 +209,7 @@ public final class BananaHooks {
         if (!DialogObject.isUserDialog(dialogId)) {
             return false;
         }
-        TLRPC.User user = MessagesController.getInstance(account).getUser(dialogId);
+        TLGen_User user = MessagesController.getInstance(account).getUser(dialogId);
         return user != null && !user.contact && !user.bot && !UserObject.isUserSelf(user) && !UserObject.isService(user.id);
     }
 
@@ -300,10 +301,10 @@ public final class BananaHooks {
      */
     public static boolean suppressTypingRequest(int account, TLObject request) {
         int code;
-        if (request instanceof TLRPC.TL_messages_setEncryptedTyping) {
-            code = ((TLRPC.TL_messages_setEncryptedTyping) request).typing ? 0 : 2;
-        } else if (request instanceof TLRPC.TL_messages_setTyping) {
-            code = activityCode(((TLRPC.TL_messages_setTyping) request).action);
+        if (request instanceof TLMethod_messages_setEncryptedTyping) {
+            code = ((TLMethod_messages_setEncryptedTyping) request).typing ? 0 : 2;
+        } else if (request instanceof TLMethod_messages_setTyping) {
+            code = activityCode(((TLMethod_messages_setTyping) request).action);
         } else {
             return false;
         }
@@ -319,19 +320,19 @@ public final class BananaHooks {
     }
 
     /** MessagesController.sendTyping action codes; -1 for kinds without a dedicated toggle. */
-    private static int activityCode(TLRPC.SendMessageAction action) {
-        if (action instanceof TLRPC.TL_sendMessageTypingAction || action instanceof TLRPC.TL_sendMessageEmojiInteraction) return 0;
-        if (action instanceof TLRPC.TL_sendMessageRecordAudioAction) return 1;
-        if (action instanceof TLRPC.TL_sendMessageCancelAction) return 2;
-        if (action instanceof TLRPC.TL_sendMessageUploadDocumentAction) return 3;
-        if (action instanceof TLRPC.TL_sendMessageUploadPhotoAction) return 4;
-        if (action instanceof TLRPC.TL_sendMessageUploadVideoAction) return 5;
-        if (action instanceof TLRPC.TL_sendMessageGamePlayAction) return 6;
-        if (action instanceof TLRPC.TL_sendMessageRecordRoundAction) return 7;
-        if (action instanceof TLRPC.TL_sendMessageUploadRoundAction) return 8;
-        if (action instanceof TLRPC.TL_sendMessageUploadAudioAction) return 9;
-        if (action instanceof TLRPC.TL_sendMessageChooseStickerAction) return 10;
-        if (action instanceof TLRPC.TL_sendMessageEmojiInteractionSeen) return 11;
+    private static int activityCode(TLGen_SendMessageAction action) {
+        if (action instanceof TLGen_SendMessageAction_sendMessageTypingAction || action instanceof TLGen_SendMessageAction_sendMessageEmojiInteraction) return 0;
+        if (action instanceof TLGen_SendMessageAction_sendMessageRecordAudioAction) return 1;
+        if (action instanceof TLGen_SendMessageAction_sendMessageCancelAction) return 2;
+        if (action instanceof TLGen_SendMessageAction_sendMessageUploadDocumentAction) return 3;
+        if (action instanceof TLGen_SendMessageAction_sendMessageUploadPhotoAction) return 4;
+        if (action instanceof TLGen_SendMessageAction_sendMessageUploadVideoAction) return 5;
+        if (action instanceof TLGen_SendMessageAction_sendMessageGamePlayAction) return 6;
+        if (action instanceof TLGen_SendMessageAction_sendMessageRecordRoundAction) return 7;
+        if (action instanceof TLGen_SendMessageAction_sendMessageUploadRoundAction) return 8;
+        if (action instanceof TLGen_SendMessageAction_sendMessageUploadAudioAction) return 9;
+        if (action instanceof TLGen_SendMessageAction_sendMessageChooseStickerAction) return 10;
+        if (action instanceof TLGen_SendMessageAction_sendMessageEmojiInteractionSeen) return 11;
         return -1;
     }
 
@@ -745,7 +746,7 @@ public final class BananaHooks {
         if (message.forceShowPollResults) return true;
         TLRPC.MessageMedia media = org.telegram.messenger.MessageObject.getMedia(message.messageOwner);
         if (!(media instanceof TLRPC.TL_messageMediaPoll)) return false;
-        TLRPC.Poll poll = ((TLRPC.TL_messageMediaPoll) media).poll;
+        TLGen_Poll poll = ((TLRPC.TL_messageMediaPoll) media).poll;
         return poll != null && !poll.hide_results_until_close && !message.isVoted() && pollResultsBeforeVoting(account);
     }
 
@@ -1149,15 +1150,15 @@ public final class BananaHooks {
         if (!hideServiceMessages(account) || message == null || message.action == null) {
             return false;
         }
-        return message.action instanceof TLRPC.TL_messageActionChatAddUser
-                || message.action instanceof TLRPC.TL_messageActionChatDeleteUser
-                || message.action instanceof TLRPC.TL_messageActionChatJoinedByLink
-                || message.action instanceof TLRPC.TL_messageActionChatJoinedByRequest
-                || message.action instanceof TLRPC.TL_messageActionChatEditTitle
-                || message.action instanceof TLRPC.TL_messageActionChatEditPhoto
-                || message.action instanceof TLRPC.TL_messageActionChatDeletePhoto
-                || message.action instanceof TLRPC.TL_messageActionPinMessage
-                || message.action instanceof TLRPC.TL_messageActionHistoryClear;
+        return message.action instanceof TLGen_MessageAction_messageActionChatAddUser
+                || message.action instanceof TLGen_MessageAction_messageActionChatDeleteUser
+                || message.action instanceof TLGen_MessageAction_messageActionChatJoinedByLink
+                || message.action instanceof TLGen_MessageAction_messageActionChatJoinedByRequest
+                || message.action instanceof TLGen_MessageAction_messageActionChatEditTitle
+                || message.action instanceof TLGen_MessageAction_messageActionChatEditPhoto
+                || message.action instanceof TLGen_MessageAction_messageActionChatDeletePhoto
+                || message.action instanceof TLGen_MessageAction_messageActionPinMessage
+                || message.action instanceof TLGen_MessageAction_messageActionHistoryClear;
     }
 
     public static boolean shouldHideBlockedSender(int account, long fromUserId) {
@@ -1301,7 +1302,7 @@ public final class BananaHooks {
         return "hidden";
     }
 
-    public static int resolveDcId(int account, TLRPC.User user, TLRPC.Chat chat) {
+    public static int resolveDcId(int account, TLGen_User user, TLGen_Chat chat) {
         if (user != null && user.photo != null && user.photo.dc_id != 0) {
             return user.photo.dc_id;
         }
@@ -1322,7 +1323,7 @@ public final class BananaHooks {
             return "";
         }
         if (profileIdBotApiFormat(account)) {
-            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(chatId);
+            TLGen_Chat chat = MessagesController.getInstance(account).getChat(chatId);
             if (chat != null && (chat.megagroup || chat.broadcast || ChatObjectIsChannel(chat))) {
                 // Bot API IDs use a numeric offset, including short IDs and monoforums.
                 return Long.toString(-1_000_000_000_000L - chatId);
@@ -1332,15 +1333,15 @@ public final class BananaHooks {
         return Long.toString(chatId);
     }
 
-    private static boolean ChatObjectIsChannel(TLRPC.Chat chat) {
-        return chat instanceof TLRPC.TL_channel || chat instanceof TLRPC.TL_channelForbidden;
+    private static boolean ChatObjectIsChannel(TLGen_Chat chat) {
+        return chat instanceof TLGen_Chat_channel || chat instanceof TLGen_Chat_channelForbidden;
     }
 
     /**
      * Optional exact / relative last-seen formatting. Returns null to keep stock text.
      */
-    public static String formatUserStatusOverride(int account, TLRPC.User user, boolean[] isOnline, boolean[] madeShorter) {
-        if (user == null || user.status == null || UserObject.isDeleted(user) || user instanceof TLRPC.TL_userEmpty) {
+    public static String formatUserStatusOverride(int account, TLGen_User user, boolean[] isOnline, boolean[] madeShorter) {
+        if (user == null || user.status == null || UserObject.isDeleted(user) || user instanceof TLGen_User_userEmpty) {
             return null;
         }
         int currentTime = ConnectionsManager.getInstance(account).getCurrentTime();
@@ -1625,7 +1626,7 @@ public final class BananaHooks {
     }
 
     public static boolean isAnalyticsRequest(TLObject object) {
-        return object instanceof TLRPC.TL_help_saveAppLog;
+        return object instanceof TLMethod_help_saveAppLog;
     }
 
     public static boolean shouldDropAnalyticsRequest(int account, TLObject object) {

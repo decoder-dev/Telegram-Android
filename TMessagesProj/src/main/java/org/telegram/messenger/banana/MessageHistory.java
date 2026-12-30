@@ -15,6 +15,7 @@ import org.telegram.messenger.banana.BananaConfig.Option;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -420,7 +421,7 @@ public final class MessageHistory {
     }
 
     private static boolean isKnownHuman(SQLiteDatabase source, int account, long userId) throws Exception {
-        TLRPC.User user = MessagesController.getInstance(account).getUser(userId);
+        TLGen_User user = MessagesController.getInstance(account).getUser(userId);
         if (user == null) {
             SQLiteCursor cursor = source.queryFinalized("SELECT data FROM users WHERE uid=?", userId);
             try {
@@ -428,7 +429,7 @@ public final class MessageHistory {
                     byte[] blob = cursor.byteArrayValue(0);
                     if (blob != null) {
                         SerializedData data = new SerializedData(blob);
-                        try { user = TLRPC.User.TLdeserialize(data, data.readInt32(false), false); }
+                        try { user = TLGen_User.TLdeserialize(data, data.readInt32(false), false); }
                         finally { data.cleanup(); }
                     }
                 }

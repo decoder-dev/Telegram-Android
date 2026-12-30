@@ -2,6 +2,7 @@ package org.telegram.messenger.banana;
 
 import org.junit.Test;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import static org.junit.Assert.*;
 
@@ -10,7 +11,7 @@ public class ChatFeaturesTest {
         TLRPC.TL_message message = new TLRPC.TL_message();
         message.id = 5;
         message.message = "hi";
-        TLRPC.TL_peerChannel channel = new TLRPC.TL_peerChannel();
+        TLGen_Peer_peerChannel channel = new TLGen_Peer_peerChannel();
         channel.channel_id = 123;
         message.peer_id = channel;
         TLRPC.TL_messageEntityBold bold = new TLRPC.TL_messageEntityBold();
@@ -26,8 +27,8 @@ public class ChatFeaturesTest {
         assertEquals(-42, MessageJson.botApiId(chat(42)));
     }
 
-    private static TLRPC.Peer chat(long id) {
-        TLRPC.TL_peerChat peer = new TLRPC.TL_peerChat();
+    private static TLGen_Peer chat(long id) {
+        TLGen_Peer_peerChat peer = new TLGen_Peer_peerChat();
         peer.chat_id = id;
         return peer;
     }
@@ -47,7 +48,7 @@ public class ChatFeaturesTest {
         document.mime_type = "image/webp";
         TLRPC.TL_documentAttributeSticker sticker = new TLRPC.TL_documentAttributeSticker();
         sticker.alt = "😀";
-        sticker.stickerset = new TLRPC.TL_inputStickerSetID();
+        sticker.stickerset = new TLGen_InputStickerSet_inputStickerSetID();
         TLRPC.TL_documentAttributeImageSize size = new TLRPC.TL_documentAttributeImageSize();
         document.attributes.add(sticker);
         document.attributes.add(size);
@@ -57,10 +58,10 @@ public class ChatFeaturesTest {
         assertEquals(1234, copy.size);
         assertEquals("image/webp", copy.mime_type);
         assertTrue(copy.attributes.get(0) instanceof TLRPC.TL_documentAttributeSticker);
-        assertTrue(copy.attributes.get(0).stickerset instanceof TLRPC.TL_inputStickerSetEmpty);
+        assertTrue(copy.attributes.get(0).stickerset instanceof TLGen_InputStickerSet_inputStickerSetEmpty);
         assertEquals("😀", copy.attributes.get(0).alt);
         assertSame(size, copy.attributes.get(1));
-        assertTrue(document.attributes.get(0).stickerset instanceof TLRPC.TL_inputStickerSetID);
+        assertTrue(document.attributes.get(0).stickerset instanceof TLGen_InputStickerSet_inputStickerSetID);
     }
 
     @Test public void approximateLastSeenKeepsTheLatestActivityForThreeDays() {

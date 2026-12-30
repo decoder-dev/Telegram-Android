@@ -25,7 +25,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.banana.BananaConfig;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.BackDrawable;
@@ -112,7 +112,7 @@ public final class BananaGlassPreviewView extends FrameLayout {
         avatar.setGlassMode();
         avatar.allowShorterStatus = true;
         avatar.setClipChildren(false);
-        TLRPC.User user = previewUser(account);
+        TLGen_User user = previewUser(account);
         avatar.setUserAvatar(user);
         avatar.setTitle(previewTitle(user));
         avatar.setSubtitle(LocaleController.getString(R.string.Online));
@@ -268,9 +268,9 @@ public final class BananaGlassPreviewView extends FrameLayout {
     }
 
     /** A copy of this account's user: the shared object must not lose its self flag for the sake of a preview. */
-    private static TLRPC.User previewUser(int account) {
-        TLRPC.TL_user user = new TLRPC.TL_user();
-        TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
+    private static TLGen_User previewUser(int account) {
+        TLGen_User_user user = new TLGen_User_user();
+        TLGen_User self = UserConfig.getInstance(account).getCurrentUser();
         if (self != null) {
             user.id = self.id;
             user.first_name = self.first_name;
@@ -280,7 +280,7 @@ public final class BananaGlassPreviewView extends FrameLayout {
         return user;
     }
 
-    private static CharSequence previewTitle(TLRPC.User user) {
+    private static CharSequence previewTitle(TLGen_User user) {
         if (!TextUtils.isEmpty(user.first_name) || !TextUtils.isEmpty(user.last_name)) {
             return ContactsController.formatName(user.first_name, user.last_name);
         }

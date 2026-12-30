@@ -10,6 +10,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -42,29 +43,29 @@ public class BananaTestServerProbe {
             assertTrue("Test backend must be selected before any RPC", manager.isTestBackend());
             assertTrue("API pair must be supplied without logging it", BuildVars.APP_ID > 0 && BuildVars.APP_HASH.length() == 32);
             String phone = "999662" + String.format(Locale.ROOT, "%04d", new java.security.SecureRandom().nextInt(10000));
-            TLRPC.TL_auth_sendCode send = new TLRPC.TL_auth_sendCode();
+            TLMethod_auth_sendCode send = new TLMethod_auth_sendCode();
             send.phone_number = phone;
             send.api_id = BuildVars.APP_ID;
             send.api_hash = BuildVars.APP_HASH;
-            send.settings = new TLRPC.TL_codeSettings();
+            send.settings = new TLGen_CodeSettings();
             TLObject answer = rpc(manager, send);
-            assertTrue("Test server must support reserved-number auth", answer instanceof TLRPC.TL_auth_sentCode);
-            TLRPC.TL_auth_sentCode code = (TLRPC.TL_auth_sentCode) answer;
+            assertTrue("Test server must support reserved-number auth", answer instanceof TLGen_auth_SentCode_sentCode);
+            TLGen_auth_SentCode_sentCode code = (TLGen_auth_SentCode_sentCode) answer;
             int length = code.type.length;
             assertTrue("Only deterministic reserved test codes are supported", length == 5 || length == 6);
-            TLRPC.TL_auth_signIn signIn = new TLRPC.TL_auth_signIn();
+            TLMethod_auth_signIn signIn = new TLMethod_auth_signIn();
             signIn.flags = 1;
             signIn.phone_number = phone;
             signIn.phone_code_hash = code.phone_code_hash;
             signIn.phone_code = length == 5 ? "22222" : "222222";
             TLObject auth = rpc(manager, signIn);
-            authorized = auth instanceof TLRPC.TL_auth_authorization;
+            authorized = auth instanceof TLGen_auth_Authorization_authorization;
             assertTrue("Test server must accept its documented reserved-number code",
-                    authorized || auth instanceof TLRPC.TL_auth_authorizationSignUpRequired);
+                    authorized || auth instanceof TLGen_auth_Authorization_authorizationSignUpRequired);
             System.out.println(authorized ? "BANANA_TEST_AUTH=EXISTING_TEST_ACCOUNT_NO_MESSAGES_SENT" : "BANANA_TEST_AUTH=SIGNUP_AVAILABLE");
         } finally {
             try {
-                if (authorized && manager.isTestBackend()) rpc(manager, new TLRPC.TL_auth_logOut());
+                if (authorized && manager.isTestBackend()) rpc(manager, new TLMethod_auth_logOut());
             } finally {
                 manager.cleanup(true);
                 if (!wasTest && manager.isTestBackend()) manager.switchBackend(false);

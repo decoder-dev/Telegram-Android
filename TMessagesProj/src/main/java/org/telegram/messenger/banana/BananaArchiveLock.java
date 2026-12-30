@@ -30,7 +30,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.INavigationLayout;
@@ -146,12 +146,12 @@ public final class BananaArchiveLock {
             return false;
         }
         long id = 0;
-        if (obj instanceof TLRPC.User) {
-            id = ((TLRPC.User) obj).id;
-        } else if (obj instanceof TLRPC.Chat) {
-            id = -((TLRPC.Chat) obj).id;
-        } else if (obj instanceof TLRPC.Dialog) {
-            TLRPC.Dialog dialog = (TLRPC.Dialog) obj;
+        if (obj instanceof TLGen_User) {
+            id = ((TLGen_User) obj).id;
+        } else if (obj instanceof TLGen_Chat) {
+            id = -((TLGen_Chat) obj).id;
+        } else if (obj instanceof TLGen_Dialog) {
+            TLGen_Dialog dialog = (TLGen_Dialog) obj;
             if (dialog.folder_id == 1) {
                 return true;
             }
@@ -166,7 +166,7 @@ public final class BananaArchiveLock {
         return isProtectedDialog(account, id);
     }
 
-    public static ArrayList<TLRPC.Dialog> filterDialogList(int account, int folderId, ArrayList<TLRPC.Dialog> dialogs) {
+    public static ArrayList<TLGen_Dialog> filterDialogList(int account, int folderId, ArrayList<TLGen_Dialog> dialogs) {
         if (dialogs == null) {
             return null;
         }
@@ -178,9 +178,9 @@ public final class BananaArchiveLock {
         }
         long selfId = selfId(account);
         long archiveId = DialogObject.makeFolderDialogId(1);
-        ArrayList<TLRPC.Dialog> filtered = null;
+        ArrayList<TLGen_Dialog> filtered = null;
         for (int i = 0; i < dialogs.size(); i++) {
-            TLRPC.Dialog dialog = dialogs.get(i);
+            TLGen_Dialog dialog = dialogs.get(i);
             boolean hide = false;
             if (dialog != null && !(dialog instanceof DialogsActivity.DialogsHeader)) {
                 if ((selfId != 0 && dialog.id == selfId) || dialog.id == archiveId || dialog.folder_id == 1) {
@@ -597,7 +597,7 @@ public final class BananaArchiveLock {
             return true;
         }
         try {
-            TLRPC.Dialog dialog = MessagesController.getInstance(account).dialogs_dict.get(dialogId);
+            TLGen_Dialog dialog = MessagesController.getInstance(account).dialogs_dict.get(dialogId);
             return dialog != null && dialog.folder_id == 1;
         } catch (Throwable ignore) {
             return false;
@@ -614,12 +614,12 @@ public final class BananaArchiveLock {
 
     private static void muteArchived(int account) {
         try {
-            ArrayList<TLRPC.Dialog> archived = MessagesController.getInstance(account).getDialogs(1);
+            ArrayList<TLGen_Dialog> archived = MessagesController.getInstance(account).getDialogs(1);
             if (archived == null) {
                 return;
             }
             for (int i = 0; i < archived.size(); i++) {
-                TLRPC.Dialog dialog = archived.get(i);
+                TLGen_Dialog dialog = archived.get(i);
                 if (dialog == null || DialogObject.isFolderDialogId(dialog.id)) {
                     continue;
                 }
@@ -1096,12 +1096,12 @@ public final class BananaArchiveLock {
 
     private static void alignKeepArchived(int account) {
         try {
-            TLRPC.GlobalPrivacySettings settings = ContactsController.getInstance(account).getGlobalPrivacySettings();
+            TLGen_GlobalPrivacySettings settings = ContactsController.getInstance(account).getGlobalPrivacySettings();
             if (settings == null || settings.keep_archived_unmuted) {
                 return;
             }
             settings.keep_archived_unmuted = true;
-            TL_account.setGlobalPrivacySettings req = new TL_account.setGlobalPrivacySettings();
+            TLMethod_account_setGlobalPrivacySettings req = new TLMethod_account_setGlobalPrivacySettings();
             req.settings = settings;
             ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> { });
         } catch (Throwable t) {
@@ -1116,12 +1116,12 @@ public final class BananaArchiveLock {
             if (self != 0) {
                 controller.removeNotificationsForDialog(self);
             }
-            ArrayList<TLRPC.Dialog> archived = MessagesController.getInstance(account).getDialogs(1);
+            ArrayList<TLGen_Dialog> archived = MessagesController.getInstance(account).getDialogs(1);
             if (archived == null) {
                 return;
             }
             for (int i = 0; i < archived.size(); i++) {
-                TLRPC.Dialog dialog = archived.get(i);
+                TLGen_Dialog dialog = archived.get(i);
                 if (dialog == null || DialogObject.isFolderDialogId(dialog.id)) {
                     continue;
                 }

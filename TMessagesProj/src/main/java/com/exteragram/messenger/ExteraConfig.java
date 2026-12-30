@@ -25,7 +25,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.Arrays;
 
@@ -267,11 +267,11 @@ public class ExteraConfig {
         }
     }
 
-    public static boolean isExtera(@NonNull TLRPC.Chat chat) {
+    public static boolean isExtera(@NonNull TLGen_Chat chat) {
         return Arrays.stream(OFFICIAL_CHANNELS).anyMatch(id -> id == chat.id) || Arrays.stream(AyuConstants.OFFICIAL_CHANNELS).anyMatch(id -> id == chat.id);
     }
 
-    public static boolean isExteraDev(@NonNull TLRPC.User user) {
+    public static boolean isExteraDev(@NonNull TLGen_User user) {
         return Arrays.stream(DEVS).anyMatch(id -> id == user.id) || Arrays.stream(AyuConstants.DEVS).anyMatch(id -> id == user.id);
     }
 

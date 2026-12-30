@@ -5,6 +5,7 @@ import org.junit.Test;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import static org.junit.Assert.*;
 
 /** Request mutation only: no RPC is sent. */
@@ -16,7 +17,7 @@ public class GhostScheduleTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             SendMessagesHelper helper = SendMessagesHelper.getInstance(0);
             TLObject[] requests = {new TLRPC.TL_messages_sendMessage(), new TLRPC.TL_messages_sendMedia(),
-                    new TLRPC.TL_messages_sendMultiMedia(), new TLRPC.TL_messages_forwardMessages()};
+                    new TLMethod_messages_sendMultiMedia(), new TLMethod_messages_forwardMessages()};
             int now = org.telegram.tgnet.ConnectionsManager.getInstance(0).getCurrentTime();
             for (TLObject request : requests) {
                 try {

@@ -5,7 +5,7 @@ import androidx.core.util.Consumer;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 /**
  * Stubbed exteragram helpers used by Banana/Ayu hooks.
@@ -55,11 +55,11 @@ public final class ChatUtils {
         return Long.toString(stickerSetId >> 32);
     }
 
-    public static void searchById(long userId, Consumer<TLRPC.User> callback) {
+    public static void searchById(long userId, Consumer<TLGen_User> callback) {
         if (callback == null) {
             return;
         }
-        TLRPC.User user = getMessagesController().getUser(userId);
+        TLGen_User user = getMessagesController().getUser(userId);
         callback.accept(user);
     }
 }

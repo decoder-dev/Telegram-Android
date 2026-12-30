@@ -11,6 +11,7 @@ package com.radolyn.ayugram.easy;
 
 import org.telegram.messenger.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -45,7 +46,7 @@ public class AyuEasyUtils {
             long peer,
             MessageObject replyToMsg,
             MessageObject replyToTopMsg,
-            TLRPC.WebPage webPage,
+            TLGen_WebPage webPage,
             boolean searchLinks,
             ArrayList<TLRPC.MessageEntity> entities,
             boolean notify,

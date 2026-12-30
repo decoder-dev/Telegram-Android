@@ -26,7 +26,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.URLSpanNoUnderline;
 
@@ -42,7 +42,7 @@ public class LocaleUtils {
                 title = LocaleController.getString(R.string.FilterChats);
                 break;
             default:
-                TLRPC.User user = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+                TLGen_User user = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
                 title = actionBarTitle == 1 && !TextUtils.isEmpty(UserObject.getPublicUsername(user)) ? UserObject.getPublicUsername(user) : UserObject.getFirstName(user);
                 break;
         }

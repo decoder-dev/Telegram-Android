@@ -56,6 +56,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.DrawerLayoutContainer;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
@@ -396,7 +397,7 @@ public class DrawerProfileCell extends FrameLayout implements NotificationCenter
             }
 
             TLRPC.Document document = null;
-            TLRPC.TL_availableReaction r = null;
+            TLGen_AvailableReaction r = null;
             if (react.emojicon != null) {
                 r = MediaDataController.getInstance(UserConfig.selectedAccount).getReactionsMap().get(react.emojicon);
             }
@@ -669,9 +670,9 @@ public class DrawerProfileCell extends FrameLayout implements NotificationCenter
     }
 
     private int lastAccount = -1;
-    private TLRPC.User lastUser = null;
+    private TLGen_User lastUser = null;
     private Drawable premiumStar = null;
-    public void setUser(TLRPC.User user, boolean accounts) {
+    public void setUser(TLGen_User user, boolean accounts) {
         int account = UserConfig.selectedAccount;
         if (account != lastAccount) {
             if (lastAccount >= 0) {
@@ -776,7 +777,7 @@ public class DrawerProfileCell extends FrameLayout implements NotificationCenter
         if (id == NotificationCenter.emojiLoaded) {
             nameTextView.invalidate();
         } else if (id == NotificationCenter.userEmojiStatusUpdated) {
-            setUser((TLRPC.User) args[0], accountsShown);
+            setUser((TLGen_User) args[0], accountsShown);
         } else if (id == NotificationCenter.currentUserPremiumStatusChanged) {
             setUser(UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser(), accountsShown);
         } else if (id == NotificationCenter.updateInterfaces) {

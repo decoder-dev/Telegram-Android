@@ -12,7 +12,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.banana.BananaConfig;
 import org.telegram.messenger.banana.HistoryDatabase;
 import org.telegram.messenger.banana.MessageHistory;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
@@ -139,10 +139,10 @@ public final class BananaHistoryActivity extends BananaSettingsFragment {
     private String peerTitle(HistoryDatabase.Record record) {
         String name = null;
         if (record.dialogId > 0) {
-            TLRPC.User user = getMessagesController().getUser(record.dialogId);
+            TLGen_User user = getMessagesController().getUser(record.dialogId);
             if (user != null) name = UserObject.getUserName(user);
         } else {
-            TLRPC.Chat chat = getMessagesController().getChat(-record.dialogId);
+            TLGen_Chat chat = getMessagesController().getChat(-record.dialogId);
             if (chat != null) name = chat.title;
         }
         return TextUtils.isEmpty(name) ? LocaleController.formatString(R.string.BananaHistoryPeer, record.dialogId, record.messageId)

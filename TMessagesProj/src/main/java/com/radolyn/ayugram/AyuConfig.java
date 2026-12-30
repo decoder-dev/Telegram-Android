@@ -16,6 +16,7 @@ import org.telegram.messenger.*;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import org.telegram.tlgen.*;
 
 public class AyuConfig {
     private static final Object sync = new Object();
@@ -168,7 +169,7 @@ public class AyuConfig {
         if (!DialogObject.isUserDialog(dialogId)) {
             return true;
         }
-        org.telegram.tgnet.TLRPC.User user = MessagesController.getInstance(accountId).getUser(dialogId);
+        TLGen_User user = MessagesController.getInstance(accountId).getUser(dialogId);
         if (user == null) {
             return true;
         }

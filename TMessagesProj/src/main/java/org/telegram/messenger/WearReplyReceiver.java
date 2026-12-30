@@ -17,6 +17,7 @@ import android.text.TextUtils;
 import androidx.core.app.RemoteInput;
 
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 
@@ -45,10 +46,10 @@ public class WearReplyReceiver extends BroadcastReceiver {
         // the result of the send is shown in the notification, keep the process alive until it is known
         final PendingResult pendingResult = goAsync();
         if (DialogObject.isUserDialog(dialogId)) {
-            TLRPC.User user = accountInstance.getMessagesController().getUser(dialogId);
+            TLGen_User user = accountInstance.getMessagesController().getUser(dialogId);
             if (user == null) {
                 Utilities.globalQueue.postRunnable(() -> {
-                    TLRPC.User user1 = accountInstance.getMessagesStorage().getUserSync(dialogId);
+                    TLGen_User user1 = accountInstance.getMessagesStorage().getUserSync(dialogId);
                     AndroidUtilities.runOnUIThread(() -> {
                         accountInstance.getMessagesController().putUser(user1, true);
                         sendMessage(accountInstance, text, dialogId, topicId, maxId, voiceMsgIds, pendingResult);
@@ -57,10 +58,10 @@ public class WearReplyReceiver extends BroadcastReceiver {
                 return;
             }
         } else if (DialogObject.isChatDialog(dialogId)) {
-            TLRPC.Chat chat = accountInstance.getMessagesController().getChat(-dialogId);
+            TLGen_Chat chat = accountInstance.getMessagesController().getChat(-dialogId);
             if (chat == null) {
                 Utilities.globalQueue.postRunnable(() -> {
-                    TLRPC.Chat chat1 = accountInstance.getMessagesStorage().getChatSync(-dialogId);
+                    TLGen_Chat chat1 = accountInstance.getMessagesStorage().getChatSync(-dialogId);
                     AndroidUtilities.runOnUIThread(() -> {
                         accountInstance.getMessagesController().putChat(chat1, true);
                         sendMessage(accountInstance, text, dialogId, topicId, maxId, voiceMsgIds, pendingResult);
@@ -87,7 +88,7 @@ public class WearReplyReceiver extends BroadcastReceiver {
             topicStartMessage.message = "";
             topicStartMessage.id = (int) topicId;
             topicStartMessage.peer_id = accountInstance.getMessagesController().getPeer(dialog_id);
-            topicStartMessage.action = new TLRPC.TL_messageActionTopicCreate();
+            topicStartMessage.action = new TLGen_MessageAction_messageActionTopicCreate();
             topicStartMessage.action.title = "";
             replyToTopMsgId = new MessageObject(accountInstance.getCurrentAccount(), topicStartMessage, false, false);
         }

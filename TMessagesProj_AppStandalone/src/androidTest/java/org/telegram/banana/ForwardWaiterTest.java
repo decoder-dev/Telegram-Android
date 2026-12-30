@@ -11,6 +11,7 @@ import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import java.util.ArrayList;
 import static org.junit.Assert.*;
 
@@ -54,7 +55,7 @@ public class ForwardWaiterTest {
             TLRPC.TL_message raw = new TLRPC.TL_message();
             raw.id = 1;
             raw.message = "";
-            raw.peer_id = new TLRPC.TL_peerUser();
+            raw.peer_id = new TLGen_Peer_peerUser();
             raw.peer_id.user_id = 42;
             raw.media = new TLRPC.TL_messageMediaPhoto();
             raw.media.photo = photo;
@@ -199,7 +200,7 @@ public class ForwardWaiterTest {
             InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
                 TLRPC.TL_message raw = new TLRPC.TL_message();
                 raw.id = 1; raw.message = ""; raw.attachPath = attached.getAbsolutePath();
-                raw.peer_id = new TLRPC.TL_peerUser(); raw.peer_id.user_id = 42;
+                raw.peer_id = new TLGen_Peer_peerUser(); raw.peer_id.user_id = 42;
                 MessageObject message = new MessageObject(0, raw, false, false);
                 assertEquals(attached, com.radolyn.ayugram.AyuUtils.getLocalMessageFile(message));
                 ArrayList<MessageObject> messages = new ArrayList<>(); messages.add(message);
@@ -250,7 +251,7 @@ public class ForwardWaiterTest {
                 for (java.io.File file : new java.io.File[]{valid, corrupt}) {
                     TLRPC.TL_message raw = new TLRPC.TL_message();
                     raw.id = photos.size() + 1; raw.message = ""; raw.attachPath = file.getAbsolutePath();
-                    raw.peer_id = new TLRPC.TL_peerUser(); raw.peer_id.user_id = 42;
+                    raw.peer_id = new TLGen_Peer_peerUser(); raw.peer_id.user_id = 42;
                     raw.ayuNoforwards = true; raw.grouped_id = 55; raw.flags |= 131072;
                     raw.media = new TLRPC.TL_messageMediaPhoto(); raw.media.photo = new TLRPC.TL_photo();
                     photos.add(new MessageObject(0, raw, false, false));

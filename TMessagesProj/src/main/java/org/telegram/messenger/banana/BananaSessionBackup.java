@@ -6,6 +6,7 @@ import android.security.keystore.*;
 import android.util.AtomicFile;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.*;
+import org.telegram.tlgen.*;
 import java.io.*;
 import java.security.KeyStore;
 import java.util.*;
@@ -66,7 +67,7 @@ public final class BananaSessionBackup {
         SerializedData data = null;
         try {
             data = new SerializedData(android.util.Base64.decode((String) encoded, android.util.Base64.DEFAULT));
-            TLRPC.User user = TLRPC.User.TLdeserialize(data, data.readInt32(true), true);
+            TLGen_User user = TLGen_User.TLdeserialize(data, data.readInt32(true), true);
             return user != null ? user.id : 0;
         } catch (Exception broken) {
             return 0;

@@ -17,6 +17,7 @@ import org.telegram.messenger.banana.BananaExtrasCatalog;
 import org.telegram.messenger.banana.BananaHooks;
 import org.telegram.messenger.banana.BananaVisualLabels;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.BananaSwitchCell;
@@ -299,10 +300,10 @@ public final class BananaExtrasSectionActivity extends BananaSettingsFragment {
             }
         }
         if (userId != 0) {
-            TLRPC.User user = getMessagesController().getUser(userId);
+            TLGen_User user = getMessagesController().getUser(userId);
             if (user != null) name = UserObject.getUserName(user);
         } else if (chatId != 0) {
-            TLRPC.Chat chat = getMessagesController().getChat(chatId);
+            TLGen_Chat chat = getMessagesController().getChat(chatId);
             if (chat != null) name = chat.title;
         }
         if (TextUtils.isEmpty(name)) {

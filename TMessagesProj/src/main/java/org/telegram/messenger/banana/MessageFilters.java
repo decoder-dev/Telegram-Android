@@ -18,6 +18,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_keyboard;
+import org.telegram.tlgen.*;
 
 /** Asynchronous AyuGram-style filters. UI caches include exact content, owner and config revision. */
 public final class MessageFilters {
@@ -84,7 +85,7 @@ public final class MessageFilters {
         String text = text(message, null);
         if (text == null) return false;
         long dialog = message.getDialogId();
-        TLRPC.Chat chat = dialog < 0 ? MessagesController.getInstance(account).getChat(-dialog) : null;
+        TLGen_Chat chat = dialog < 0 ? MessagesController.getInstance(account).getChat(-dialog) : null;
         boolean channel = ChatObject.isChannel(chat) && chat != null && !chat.megagroup;
         boolean globalInsensitive = BananaHooks.regexFiltersCaseInsensitive(account);
         for (FilterRules.Rule rule : rules.rules) {
@@ -108,7 +109,7 @@ public final class MessageFilters {
         if (store.rules().rules.isEmpty() || !BananaHooks.regexFiltersEnabled(account)) return Verdict.VISIBLE;
         MessageFilters filters = get(account);
         long dialog = message.getDialogId();
-        TLRPC.Chat chat = dialog < 0 ? MessagesController.getInstance(account).getChat(-dialog) : null;
+        TLGen_Chat chat = dialog < 0 ? MessagesController.getInstance(account).getChat(-dialog) : null;
         boolean channel = ChatObject.isChannel(chat) && !chat.megagroup;
         boolean applicable = false;
         for (FilterRules.Rule rule : store.rules().rules) if (!filters.failedRules.contains(rule.key()) &&

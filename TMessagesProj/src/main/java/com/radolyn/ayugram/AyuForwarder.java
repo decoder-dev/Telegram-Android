@@ -34,7 +34,7 @@ public class AyuForwarder {
         if (dialogId >= 0) return false;
         var chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
 
-        return chat != null && chat.ayuNoforwards;
+        return chat != null && chat.noforwards;
     }
 
     public static boolean isAyuForwardNeeded(ArrayList<MessageObject> messages) {
@@ -51,7 +51,7 @@ public class AyuForwarder {
     }
 
     private static boolean isAyuForwardNeeded(MessageObject message) {
-        return message != null && message.messageOwner != null && (message.messageOwner.ayuDeleted || message.messageOwner.ayuNoforwards);
+        return message != null && message.messageOwner != null && (message.messageOwner.ayuDeleted || (message.messageOwner.ayuNoforwards || message.messageOwner.noforwards));
     }
 
     public static void intelligentForward(int currentAccount, ArrayList<MessageObject> messages, long peer, boolean forwardFromMyName, boolean hideCaption, boolean notify, int scheduleDate, MessageObject replyToTopMsg) {
@@ -105,7 +105,7 @@ public class AyuForwarder {
                             !AyuUtils.isMediaDownloadable(message, false)) {
                 throw new IllegalArgumentException("Unsupported forward media");
             }
-            if (fullNoforwards || message.messageOwner.ayuNoforwards || message.messageOwner.ayuDeleted) {
+            if (fullNoforwards || (message.messageOwner.ayuNoforwards || message.messageOwner.noforwards) || message.messageOwner.ayuDeleted) {
                 if (AyuUtils.isMediaDownloadable(message, false)) {
                     toBeDownloaded.add(message);
                 }

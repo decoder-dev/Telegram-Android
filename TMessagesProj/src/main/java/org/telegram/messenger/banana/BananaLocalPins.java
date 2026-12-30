@@ -3,7 +3,7 @@ package org.telegram.messenger.banana;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -84,8 +84,8 @@ public final class BananaLocalPins {
         MessagesController controller = MessagesController.getInstance(account);
         List<Long> local = load(account);
         int serverPinned = 0;
-        for (TLRPC.Dialog dialog : controller.getDialogs(0)) {
-            if (dialog == null || !dialog.pinned || dialog.id == dialogId || dialog instanceof TLRPC.TL_dialogFolder) continue;
+        for (TLGen_Dialog dialog : controller.getDialogs(0)) {
+            if (dialog == null || !dialog.pinned || dialog.id == dialogId || dialog instanceof TLGen_Dialog_dialogFolder) continue;
             if (DialogObject.isEncryptedDialog(dialog.id) || local.contains(dialog.id)) continue;
             serverPinned++;
         }

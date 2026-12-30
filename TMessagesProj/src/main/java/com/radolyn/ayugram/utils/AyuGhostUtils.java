@@ -15,20 +15,20 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 public class AyuGhostUtils {
-    public static void markReadOnServer(int accountId, int messageId, TLRPC.InputPeer peer) {
+    public static void markReadOnServer(int accountId, int messageId, TLGen_InputPeer peer) {
         var connectionsManager = ConnectionsManager.getInstance(accountId);
 
         TLObject req;
-        if (peer instanceof TLRPC.TL_inputPeerChannel) {
-            TLRPC.TL_channels_readHistory request = new TLRPC.TL_channels_readHistory();
+        if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
+            TLMethod_channels_readHistory request = new TLMethod_channels_readHistory();
             request.channel = MessagesController.getInputChannel(peer);
             request.max_id = messageId;
             req = request;
         } else {
-            TLRPC.TL_messages_readHistory request = new TLRPC.TL_messages_readHistory();
+            TLMethod_messages_readHistory request = new TLMethod_messages_readHistory();
             request.peer = peer;
             request.max_id = messageId;
             req = request;
@@ -37,8 +37,8 @@ public class AyuGhostUtils {
         AyuState.allowReadRequest(req);
         connectionsManager.sendRequest(req, (response, error) -> {
             if (error == null) {
-                if (response instanceof TLRPC.TL_messages_affectedMessages) {
-                    TLRPC.TL_messages_affectedMessages res = (TLRPC.TL_messages_affectedMessages) response;
+                if (response instanceof TLGen_messages_AffectedMessages) {
+                    TLGen_messages_AffectedMessages res = (TLGen_messages_AffectedMessages) response;
                     MessagesController.getInstance(accountId).processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
                 }
             }
@@ -60,7 +60,7 @@ public class AyuGhostUtils {
         storage.markMessagesAsRead(markAsReadMessagesInbox, null, null, true);
     }
 
-    public static Long getDialogId(TLRPC.InputPeer peer) {
+    public static Long getDialogId(TLGen_InputPeer peer) {
         long dialogId;
         if (peer.chat_id != 0) {
             dialogId = -peer.chat_id;
@@ -73,29 +73,29 @@ public class AyuGhostUtils {
         return dialogId;
     }
 
-    public static Long getDialogId(TLRPC.InputChannel peer) {
+    public static Long getDialogId(TLGen_InputChannel peer) {
         return -peer.channel_id;
     }
 
     public static Pair<Long, Integer> getDialogIdAndMessageIdFromRequest(TLObject req) {
-        if (req instanceof TLRPC.TL_messages_readHistory) {
-            var readHistory = (TLRPC.TL_messages_readHistory) req;
+        if (req instanceof TLMethod_messages_readHistory) {
+            var readHistory = (TLMethod_messages_readHistory) req;
             var peer = readHistory.peer;
             var maxId = readHistory.max_id;
 
             var dialogId = getDialogId(peer);
 
             return new Pair<>(dialogId, maxId);
-        } else if (req instanceof TLRPC.TL_messages_readDiscussion) {
-            var readDiscussion = (TLRPC.TL_messages_readDiscussion) req;
+        } else if (req instanceof TLMethod_messages_readDiscussion) {
+            var readDiscussion = (TLMethod_messages_readDiscussion) req;
             var peer = readDiscussion.peer;
             var maxId = readDiscussion.read_max_id;
 
             var dialogId = getDialogId(peer);
 
             return new Pair<>(dialogId, maxId);
-        } else if (req instanceof TLRPC.TL_channels_readHistory) {
-            var readHistory = (TLRPC.TL_channels_readHistory) req;
+        } else if (req instanceof TLMethod_channels_readHistory) {
+            var readHistory = (TLMethod_channels_readHistory) req;
             var peer = readHistory.channel;
             var maxId = readHistory.max_id;
 

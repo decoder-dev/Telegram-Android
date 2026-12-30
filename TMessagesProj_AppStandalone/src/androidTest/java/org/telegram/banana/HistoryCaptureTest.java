@@ -16,6 +16,7 @@ import org.telegram.messenger.banana.MessageHistory;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -55,7 +56,7 @@ public class HistoryCaptureTest {
         // setCurrentUser (which starts RPCs), saveConfig or ConnectionsManager.setUserId.
         Field userField = UserConfig.class.getDeclaredField("currentUser");
         userField.setAccessible(true);
-        TLRPC.TL_user fixture = new TLRPC.TL_user();
+        TLGen_User_user fixture = new TLGen_User_user();
         fixture.id = 9000000000000L + new java.security.SecureRandom().nextInt(1000000000);
         fixture.first_name = "Local fixture";
         boolean[] previous = new boolean[BananaConfig.Option.values().length];
@@ -222,7 +223,7 @@ public class HistoryCaptureTest {
     private TLRPC.Message message(int id, TLRPC.Document document, String text) {
         TLRPC.TL_message message = new TLRPC.TL_message();
         message.id = id; message.dialog_id = 42; message.date = 1000; message.message = text;
-        TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser(); peer.user_id = 42;
+        TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser(); peer.user_id = 42;
         message.peer_id = peer; message.from_id = peer;
         message.flags = TLRPC.MESSAGE_FLAG_HAS_MEDIA | TLRPC.MESSAGE_FLAG_HAS_FROM_ID;
         message.media = new TLRPC.TL_messageMediaDocument(); message.media.flags = 1; message.media.document = document;

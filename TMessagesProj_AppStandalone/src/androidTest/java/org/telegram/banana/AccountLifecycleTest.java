@@ -10,6 +10,7 @@ import org.junit.Test;
 import org.telegram.messenger.*;
 import org.telegram.messenger.banana.*;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import java.io.*;
 import java.lang.reflect.*;
 import java.util.*;
@@ -108,7 +109,7 @@ public class AccountLifecycleTest {
         try {
             InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
                 TLRPC.TL_message raw=new TLRPC.TL_message();raw.id=7;raw.message="";raw.attachPath=input.getAbsolutePath();
-                raw.peer_id=new TLRPC.TL_peerUser();raw.peer_id.user_id=42;
+                raw.peer_id=new TLGen_Peer_peerUser();raw.peer_id.user_id=42;
                 raw.media=new TLRPC.TL_messageMediaDocument();raw.media.document=new TLRPC.TL_document();raw.media.document.file_reference=new byte[0];
                 MessageObject message=new MessageObject(0,raw,false,false);
                 BananaMediaConverter.convertMessage(message,MediaConversionPolicy.Kind.AUDIO_TO_VOICE,0,0,result->{answer.set(result);done.countDown();});

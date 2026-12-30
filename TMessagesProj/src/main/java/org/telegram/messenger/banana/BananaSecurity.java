@@ -12,6 +12,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -75,7 +76,7 @@ public final class BananaSecurity {
     public static void maybeWarnMiniApp(Context context, Theme.ResourcesProvider resourcesProvider, int account, long botId) {
         if (context == null || botId == 0 || account < 0 || !BananaConfig.get(account, BananaConfig.Option.SECURITY_WARN_MINI_APPS)) return;
         if (!firstTime(MINI_APP_WARNED, UserConfig.getInstance(account).getClientUserId() + ":" + botId)) return;
-        TLRPC.User bot = MessagesController.getInstance(account).getUser(botId);
+        TLGen_User bot = MessagesController.getInstance(account).getUser(botId);
         String name = bot != null ? UserObject.getUserName(bot) : "";
         AndroidUtilities.runOnUIThread(() -> {
             if (!AndroidUtilities.isSafeToShow(context)) return;
@@ -88,7 +89,7 @@ public final class BananaSecurity {
     }
 
     /** A one-time warning in an unverified chat that poses as Telegram staff. */
-    public static void maybeWarnFakeSupport(BaseFragment fragment, TLRPC.User user) {
+    public static void maybeWarnFakeSupport(BaseFragment fragment, TLGen_User user) {
         if (fragment == null || user == null || UserObject.isUserSelf(user)) return;
         int account = fragment.getCurrentAccount();
         if (!BananaConfig.get(account, BananaConfig.Option.SECURITY_FLAG_FAKE_SUPPORT)) return;

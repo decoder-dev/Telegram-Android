@@ -1,6 +1,7 @@
 package org.telegram.messenger.banana;
 
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 /**
  * Send Stickers Anonymously (ported from BananaGram iOS): the sticker is uploaded as a new file
@@ -23,7 +24,7 @@ public final class AnonymousStickers {
             if (attribute instanceof TLRPC.TL_documentAttributeSticker) {
                 TLRPC.TL_documentAttributeSticker sticker = new TLRPC.TL_documentAttributeSticker();
                 sticker.alt = attribute.alt != null ? attribute.alt : "";
-                sticker.stickerset = new TLRPC.TL_inputStickerSetEmpty();
+                sticker.stickerset = new TLGen_InputStickerSet_inputStickerSetEmpty();
                 copy.attributes.add(sticker);
             } else {
                 copy.attributes.add(attribute);

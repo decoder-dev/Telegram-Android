@@ -8,6 +8,7 @@ import org.telegram.messenger.banana.FilterRules;
 import org.telegram.messenger.banana.FilterStore;
 import org.telegram.messenger.banana.MessageFilters;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
@@ -54,8 +55,8 @@ public class FilterRulesTest {
     private MessageObject message(int account, String text) {
         TLRPC.TL_message raw = new TLRPC.TL_message();
         raw.id = 17; raw.date = 1000; raw.message = text;
-        raw.peer_id = new TLRPC.TL_peerUser(); raw.peer_id.user_id = 42;
-        raw.from_id = new TLRPC.TL_peerUser(); raw.from_id.user_id = 42;
+        raw.peer_id = new TLGen_Peer_peerUser(); raw.peer_id.user_id = 42;
+        raw.from_id = new TLGen_Peer_peerUser(); raw.from_id.user_id = 42;
         return new MessageObject(account, raw, false, false);
     }
     private MessageFilters.Verdict verdict(int account, MessageObject message) {
