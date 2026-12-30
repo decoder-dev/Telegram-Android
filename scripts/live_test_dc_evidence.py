@@ -6,6 +6,9 @@ import json
 import re
 import subprocess
 import struct
+import shutil
+import tempfile
+from live_test_dc_publish import publish
 import zipfile
 from pathlib import Path
 from android_qa_evidence import png_ok
@@ -81,13 +84,14 @@ def prepare(a):
         "rust_manifest_sha256":digest(bundle)},indent=2)+"\n")
 
 
-def finalize(output,commit,guest_destroyed,job_passed):
-    output.mkdir(parents=True,exist_ok=True)
+def finalize(build_dir,run_dir,output,commit,guest_destroyed,job_passed):
+    require(not output.exists() and not output.is_symlink(),"Publish path must not exist")
+    output.parent.mkdir(parents=True,exist_ok=True)
     build={}
     live={}
     try:
-        build=json.loads((output/BUILD).read_text())
-        live=json.loads((output/LIVE).read_text())
+        build=json.loads((build_dir/BUILD).read_text())
+        live=json.loads((run_dir/LIVE).read_text())
     except (ValueError,OSError):pass
     if not isinstance(build,dict):build={}
     if not isinstance(live,dict):live={}
@@ -103,24 +107,30 @@ def finalize(output,commit,guest_destroyed,job_passed):
                 and live.get("app_sha256")==build.get("app_sha256") and live.get("test_sha256")==build.get("test_sha256"))
     shots=live.get("screenshots",{})
     valid_shots=(isinstance(shots,dict) and set(shots)==set(SHOTS) and
-                 all(is_sha(shots.get(n),64) and (output/n).is_file() and png_screen_ok(output/n) and
-                     shots[n]==digest(output/n) for n in SHOTS))
+                 all(is_sha(shots.get(n),64) and (run_dir/n).is_file() and not (run_dir/n).is_symlink() and png_screen_ok(run_dir/n) and
+                     shots[n]==digest(run_dir/n) for n in SHOTS))
     passed=bool(valid_live and valid_shots and guest_destroyed and job_passed)
     # Export a fixed field whitelist; never propagate unknown fields or raw logs.
     clean={"commit":commit,"result":"success" if passed else "unavailable_or_failed",
            "expected_stages":list(STAGES),"observed_stages":stages if valid_build else [],
            "guest_destroyed":bool(guest_destroyed),"build_verified":bool(valid_build)}
-    if valid_build:
-        for k in ("app_sha256","test_sha256","rust_archive_sha256","rust_manifest_sha256"):
-            clean[k]=build[k]
-        (output/BUILD).write_text(json.dumps({k:build[k] for k in
-           ("commit","package","debug","abi","app_sha256","test_sha256","rust_archive_sha256","rust_manifest_sha256")},indent=2)+"\n")
-    else:(output/BUILD).unlink(missing_ok=True)
-    if live.get("device")=={"api":33,"abi":"x86_64","page_size":4096}:clean["device"]=live["device"]
-    if passed:clean["screenshots"]={n:shots[n] for n in SHOTS}
-    else:
-        for n in SHOTS:(output/n).unlink(missing_ok=True)
-    (output/LIVE).write_text(json.dumps(clean,indent=2)+"\n")
+    with tempfile.TemporaryDirectory(prefix=".test-dc-sanitized-",dir=output.parent) as temp:
+        clean_dir=Path(temp)
+        if valid_build:
+            for k in ("app_sha256","test_sha256","rust_archive_sha256","rust_manifest_sha256"):
+                clean[k]=build[k]
+            (clean_dir/BUILD).write_text(json.dumps({k:build[k] for k in
+               ("commit","package","debug","abi","app_sha256","test_sha256","rust_archive_sha256","rust_manifest_sha256")},indent=2)+"\n")
+        if live.get("device")=={"api":33,"abi":"x86_64","page_size":4096}:clean["device"]=live["device"]
+        if passed:
+            # Raw screenshots cannot reach the upload path. Copy only after
+            # all validations; check the private copy before atomic publication.
+            for n in SHOTS:
+                shutil.copyfile(run_dir/n,clean_dir/n)
+                require(png_screen_ok(clean_dir/n) and digest(clean_dir/n)==shots[n],"Screenshot changed during sanitization")
+            clean["screenshots"]={n:shots[n] for n in SHOTS}
+        (clean_dir/LIVE).write_text(json.dumps(clean,indent=2)+"\n")
+        publish(clean_dir,output,commit)
     return passed
 
 
@@ -130,6 +140,7 @@ def main():
     pre=sub.add_parser("prepare")
     pre.add_argument("--aapt",required=True,type=Path);pre.add_argument("--input",required=True,type=Path)
     fin=sub.add_parser("finalize")
+    fin.add_argument("--build-dir",required=True,type=Path);fin.add_argument("--run-dir",required=True,type=Path)
     fin.add_argument("--guest-destroyed",choices=("success","failure","skipped","cancelled"),required=True)
     fin.add_argument("--run-outcome",choices=("success","failure","skipped","cancelled"),required=True)
     for q in (pre,fin):
@@ -137,7 +148,7 @@ def main():
     a=p.parse_args()
     require(is_sha(a.commit,40),"full commit SHA required")
     if a.mode=="prepare":prepare(a)
-    else:require(finalize(a.output,a.commit,a.guest_destroyed=="success",a.run_outcome=="success"),
+    else:require(finalize(a.build_dir,a.run_dir,a.output,a.commit,a.guest_destroyed=="success",a.run_outcome=="success"),
                  "Live QA unavailable or failed; sanitized evidence recorded")
 
 

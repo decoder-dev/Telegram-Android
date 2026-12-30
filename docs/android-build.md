@@ -57,12 +57,31 @@ The old `BananaTestServerProbe` / `banana_test_server=YES` is retired: it
 cannot establish guest network isolation and must not be invoked. Offline
 acceptance and the signed APK upgrade smoke remain separate and unsigned-account.
 
-The separately reviewed `.github/workflows/android-test-dc.yml` has only
-`workflow_dispatch`, never push, PR, release or reusable automatic triggers.
-Dispatch **only after explicit authorization for the official Telegram TEST
-environment** and independent source review. Supply `confirmation=TEST-DC-ONLY`
-and `reviewed_commit=<full exact SHA>` on the ref with that SHA. A mismatch
-fails before building or starting an emulator. The workflow restores the pinned
+The separately reviewed `.github/workflows/android-test-dc.yml` permits
+manual dispatch or the exact reviewed existing Android checks workflow route;
+never automatic push, PR, release or periodic execution. GitHub requires a
+manually dispatched workflow file to already exist on the default branch:
+https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow.
+The existing default-branch `android.yml` supports `diagnostic_run`, so on
+a reviewed feature ref dispatch that existing workflow with the exact
+reserved token `diagnostic_run=TEST-DC-ONLY:<full reviewed SHA>`. For example,
+**only after explicit authorization and independent review**, using the actual
+reviewed remote ref and exact 40-character commit:
+
+```sh
+gh workflow run android.yml --ref <reviewed-feature-ref> -f diagnostic_run=TEST-DC-ONLY:<full-reviewed-SHA>
+```
+
+The branch's Android checks routes that token to the local reusable workflow
+at the caller's exact commit (GitHub same-repository reusable workflow rule:
+https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
+This is a manual test-only route; normal empty-input offline checks and numeric
+diagnostics stay unchanged, release checks cannot call it, and any malformed
+reserved prefix fails policy before building or running. The direct workflow
+can instead be used after it exists on default main with
+`confirmation=TEST-DC-ONLY` and `reviewed_commit=<full exact SHA>`.
+Only the two Telegram API credential secrets are mapped to the reusable test.
+A mismatch fails before building or starting an emulator. The workflow restores the pinned
 exact-source Rust bundle, compiles x86_64 debug and instrumentation APKs,
 attests actual APK/ABI digests, and starts a new API33 rootable disposable
 emulator. The guard requires provably direct test DC routes, no accounts,
@@ -75,8 +94,7 @@ The test creates at most one new reserved-number identity and accesses only
 its own Saved Messages, with synthetic text/file/IME/reply/pin/download
 checks. Existing-number collisions are logged out unopened, not reused.
 Actual eight-stage result and two synthetic chat screenshots are exported only
-on complete success and verified teardown; failed/unavailable status is
-sanitized, no raw device logs or auth/identity values. The emulator is
+on complete success and verified teardown. Raw staging is never an upload path: a private sanitizer atomically publishes a fixed whitelist and run-bound checksum marker; an independent marker check gates upload. Any interrupted sanitizer or stale/mismatched marker yields only a bare unavailable manifest and marker, no screenshots. No raw device logs or auth/identity values. The emulator is
 destroyed without restoring its network. The artifact
 `banana-test-dc-evidence-<SHA>` is independently checked against exact APK
 and Rust bundle digests. A green offline matrix is not proof of live test DC

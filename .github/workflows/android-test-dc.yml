@@ -13,6 +13,23 @@ on:
         type: string
         required: true
 
+  workflow_call:
+    inputs:
+      confirmation:
+        type: string
+        required: true
+      reviewed_commit:
+        type: string
+        required: true
+      dispatch_token:
+        type: string
+        required: true
+    secrets:
+      TELEGRAM_API_ID:
+        required: true
+      TELEGRAM_API_HASH:
+        required: true
+
 permissions:
   contents: read
   actions: read
@@ -31,10 +48,17 @@ jobs:
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
           REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+          DISPATCH_TOKEN: ${{ inputs.dispatch_token }}
+          CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
         run: |
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$CONFIRMATION" = TEST-DC-ONLY
           test "$REVIEWED_COMMIT" = "$GITHUB_SHA"
+          case "$CALLER_WORKFLOW_REF" in
+            */.github/workflows/android.yml@*) test "$DISPATCH_TOKEN" = "TEST-DC-ONLY:$GITHUB_SHA" ;;
+            */.github/workflows/android-test-dc.yml@*) test -z "$DISPATCH_TOKEN" ;;
+            *) exit 1 ;;
+          esac
           printf '%s' "$REVIEWED_COMMIT" | grep -Eq '^[0-9a-f]{40}$'
 
   rust_bundle:
@@ -131,32 +155,45 @@ jobs:
           avd_home="${ANDROID_AVD_HOME:-$RUNNER_TEMP/banana-live-test-avd}"
           test "$avd_home" = "$RUNNER_TEMP/banana-live-test-avd"
           rm -rf -- "$avd_home"
-      - name: Verify and sanitize exact-source eight-stage acceptance evidence
+      - name: Verify private staging and atomically publish sanitized evidence
+        id: sanitize
         if: always()
         env:
           GUEST_DESTROYED: ${{ steps.destroy.outcome }}
           LIVE_OUTCOME: ${{ steps.live.outcome }}
         run: |
-          mkdir -p build/test-dc-evidence
-          if test -f build/test-dc-build-proof/build-provenance.json; then
-            cp build/test-dc-build-proof/build-provenance.json build/test-dc-evidence/
-          fi
-          for file in live-chat-evidence.json own-chat-keyboard.png own-chat-file-pin.png; do
-            if test -f "build/test-dc-run/$file"; then cp "build/test-dc-run/$file" build/test-dc-evidence/; fi
-          done
-          python3 scripts/live_test_dc_evidence.py finalize --commit "$GITHUB_SHA" --output build/test-dc-evidence --guest-destroyed "${GUEST_DESTROYED:-skipped}" --run-outcome "${LIVE_OUTCOME:-skipped}"
-      - name: Upload sanitized exact-source outcome only
+          rm -rf -- build/test-dc-evidence
+          python3 scripts/live_test_dc_evidence.py finalize --commit "$GITHUB_SHA" \
+            --build-dir build/test-dc-build-proof --run-dir build/test-dc-run --output build/test-dc-evidence \
+            --guest-destroyed "${GUEST_DESTROYED:-skipped}" --run-outcome "${LIVE_OUTCOME:-skipped}"
+      - name: Independently require publish marker or publish bare unavailable
+        id: publish_marker
         if: always()
+        env:
+          SANITIZER_OUTCOME: ${{ steps.sanitize.outcome }}
+        run: |
+          args=()
+          if test "$SANITIZER_OUTCOME" != success; then args+=(--expect-unavailable); fi
+          if ! python3 scripts/live_test_dc_publish.py verify --directory build/test-dc-evidence --commit "$GITHUB_SHA" "${args[@]}"; then
+            python3 scripts/live_test_dc_publish.py fallback --directory build/test-dc-evidence --commit "$GITHUB_SHA"
+          fi
+          python3 scripts/live_test_dc_publish.py verify --directory build/test-dc-evidence --commit "$GITHUB_SHA"
+      - name: Upload sanitized exact-source outcome only
+        if: always() && steps.publish_marker.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: banana-test-dc-evidence-${{ github.sha }}
           path: |
+            build/test-dc-evidence/publish-ready.json
             build/test-dc-evidence/live-chat-evidence.json
             build/test-dc-evidence/build-provenance.json
             build/test-dc-evidence/own-chat-keyboard.png
             build/test-dc-evidence/own-chat-file-pin.png
           if-no-files-found: error
           retention-days: 7
+      - name: Require successful verified live test outcome
+        if: always()
+        run: python3 scripts/live_test_dc_publish.py verify --directory build/test-dc-evidence --commit "$GITHUB_SHA" --expect-success
 
   unavailable:
     name: Record skipped live test after native prerequisite failure
@@ -165,21 +202,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Record exact-source unavailable outcome (no emulator started)
-        run: |
-          mkdir -p build/test-dc-evidence
-          python3 - <<'PYCODE'
-          import json, os, pathlib
-          pathlib.Path("build/test-dc-evidence/live-chat-evidence.json").write_text(json.dumps({
-              "commit":os.environ["GITHUB_SHA"],"result":"unavailable_or_failed",
-              "observed_stages":[],"build_verified":False,"guest_destroyed":False,
-              "reason":"native prerequisite unavailable; no live guest started"
-          },indent=2)+"\n")
-          PYCODE
+        id: unavailable_marker
+        run: python3 scripts/live_test_dc_publish.py fallback --directory build/test-dc-evidence --commit "$GITHUB_SHA"
       - name: Upload sanitized unavailable outcome only
+        if: steps.unavailable_marker.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: banana-test-dc-evidence-${{ github.sha }}
-          path: build/test-dc-evidence/live-chat-evidence.json
+          path: |
+            build/test-dc-evidence/publish-ready.json
+            build/test-dc-evidence/live-chat-evidence.json
           if-no-files-found: error
           retention-days: 7
