@@ -141,7 +141,7 @@ public final class BananaThemes {
         putAll(colors, foreground,
                 Theme.key_actionBarDefaultArchivedTitle, Theme.key_actionBarDefaultSearch, Theme.key_actionBarDefaultSubmenuItem,
                 Theme.key_actionBarActionModeDefaultIcon, Theme.key_dialogSearchText, Theme.key_chat_messagePanelText,
-                Theme.key_chat_topPanelMessage, Theme.key_chat_emojiPanelTrendingTitle, Theme.key_chat_botKeyboardButtonText,
+                Theme.key_chat_topPanelTitle, Theme.key_chat_emojiPanelTrendingTitle, Theme.key_chat_botKeyboardButtonText,
                 Theme.key_player_actionBarTitle, Theme.key_chats_menuItemText);
         putAll(colors, secondary,
                 Theme.key_windowBackgroundWhiteGrayText3, Theme.key_windowBackgroundWhiteGrayText4, Theme.key_windowBackgroundWhiteGrayText5,
@@ -153,7 +153,7 @@ public final class BananaThemes {
                 Theme.key_actionBarDefaultSearchPlaceholder, Theme.key_actionBarDefaultSubmenuItemIcon, Theme.key_chats_menuItemIcon,
                 Theme.key_chats_message_threeLines, Theme.key_chats_date, Theme.key_chats_muteIcon,
                 Theme.key_chats_pinnedIcon, Theme.key_chat_messagePanelHint, Theme.key_chat_messagePanelIcons,
-                Theme.key_chat_messagePanelCancelInlineBot, Theme.key_chat_replyPanelClose, Theme.key_chat_topPanelClose,
+                Theme.key_chat_messagePanelCancelInlineBot, Theme.key_chat_replyPanelClose, Theme.key_chat_topPanelClose, Theme.key_chat_topPanelMessage,
                 Theme.key_chat_emojiSearchIcon, Theme.key_chat_emojiPanelEmptyText, Theme.key_chat_emojiPanelIcon,
                 Theme.key_chat_emojiBottomPanelIcon, Theme.key_chat_emojiPanelBackspace, Theme.key_chat_emojiPanelStickerSetName,
                 Theme.key_chat_emojiPanelStickerSetNameIcon, Theme.key_chat_emojiPanelTrendingDescription,
@@ -173,7 +173,7 @@ public final class BananaThemes {
                 Theme.key_actionBarTabLine, Theme.key_chats_actionBackground, Theme.key_featuredStickers_addButton2,
                 Theme.key_chats_sentCheck, Theme.key_chats_sentReadCheck, Theme.key_chats_sentClock,
                 Theme.key_avatar_background2Saved, Theme.key_chat_messagePanelSend, Theme.key_chat_messagePanelCursor,
-                Theme.key_chat_replyPanelName, Theme.key_chat_replyPanelIcons, Theme.key_chat_topPanelTitle,
+                Theme.key_chat_replyPanelName, Theme.key_chat_replyPanelIcons,
                 Theme.key_chat_topPanelLine, Theme.key_chat_emojiPanelIconSelected, Theme.key_chat_emojiPanelStickerSetNameHighlight,
                 Theme.key_chat_emojiPanelStickerPackSelectorLine, Theme.key_chat_goDownButtonCounterBackground, Theme.key_player_progress,
                 Theme.key_player_buttonActive);
@@ -214,6 +214,12 @@ public final class BananaThemes {
             putAll(colors, foreground, Theme.key_chat_outTimeSelectedText, Theme.key_chat_outViewsSelected,
                     Theme.key_chat_outAudioPerformerSelectedText, Theme.key_chat_outAudioDurationSelectedText);
         }
+        put(colors, Theme.key_chat_inReplyMessageText, foreground);
+        put(colors, Theme.key_chat_inReplyMediaMessageText, secondary);
+        put(colors, Theme.key_chat_outReplyMessageText, p.outgoingText);
+        put(colors, Theme.key_chat_outReplyMediaMessageText, outgoingSecondary);
+        put(colors, Theme.key_chat_inReplyMediaMessageSelectedText, foreground);
+        put(colors, Theme.key_chat_outReplyMediaMessageSelectedText, p.outgoingText);
         putAll(colors, outgoingAccent,
                 Theme.key_chat_outSentCheck, Theme.key_chat_outSentCheckRead, Theme.key_chat_outSentCheckSelected,
                 Theme.key_chat_outSentCheckReadSelected, Theme.key_chat_outReplyLine, Theme.key_chat_outReplyNameText,

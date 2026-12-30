@@ -12186,14 +12186,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 docTitleOffsetX = 0;
             }
 
-            String str = AndroidUtilities.formatFileSize(documentAttach.size) + " " + FileLoader.getDocumentExtension(documentAttach);
-            infoWidth = Math.min(maxWidth - dp(30), (int) Math.ceil(Theme.chat_infoPaint.measureText("000.0 mm / " + AndroidUtilities.formatFileSize(documentAttach.size))));
-            CharSequence str2 = TextUtils.ellipsize(str, Theme.chat_infoPaint, infoWidth, TextUtils.TruncateAt.END);
+            infoWidth = dp(1);
             try {
-                if (infoWidth < 0) {
-                    infoWidth = dp(10);
-                }
-                infoLayout = new StaticLayout(str2, Theme.chat_infoPaint, infoWidth + dp(6), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+                infoLayout = createDocumentInfoLayout(AndroidUtilities.formatFileSize(documentAttach.size),
+                        FileLoader.getDocumentExtension(documentAttach), Theme.chat_infoPaint, maxWidth);
+                infoWidth = infoLayout.getWidth() - dp(6);
             } catch (Exception e) {
                 FileLog.e(e);
             }
@@ -12218,6 +12215,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
             return width;
         }
+    }
+
+    // The reserved width accounts for both the quiet metadata row and transfer progress.
+    // Layout is built only when the cell binds; progress retains the native separate layout.
+    static StaticLayout createDocumentInfoLayout(String fileSize, String extension, TextPaint paint, int maxWidth) {
+        String label = TextUtils.isEmpty(extension) ? fileSize : fileSize + " · " + extension;
+        int metadataWidth = (int) Math.ceil(paint.measureText(label));
+        int progressWidth = (int) Math.ceil(paint.measureText("000.0 mm / " + fileSize));
+        int width = Math.max(dp(1), Math.min(maxWidth - dp(30), Math.max(metadataWidth, progressWidth)));
+        CharSequence displayed = TextUtils.ellipsize(label, paint, width, TextUtils.TruncateAt.END);
+        return new StaticLayout(displayed, paint, width + dp(6), Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
     }
 
     private void calcBackgroundWidth(int maxWidth, int timeMore, int maxChildWidth) {

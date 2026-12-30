@@ -36,3 +36,25 @@ available.
   Compare frame pacing/allocations to the same upstream build; emulator
   measurements are not physical battery or audio/haptic certification.
 - No screenshot or full Android compile claimed by the isolated host.
+
+## Second pass: document metadata and accessory hierarchy
+
+- Documents keep the native two-line middle-ellipsized name (to retain the
+  useful extension), while a single size · type metadata row reserves width
+  for transfer progress and falls back to size alone for missing extensions.
+  TalkBack retains the full original filename, including in linked previews.
+- The top accessory uses quiet secondary preview text and foreground title
+  in the branded themes. Pin/list/close now reserve a 48dp trailing target and
+  the pinned image rounds match the existing file preview style. The business
+  pause/resume action is restrained contextual text with the native pressed
+  state instead of a saturated capsule, 48dp tall, and sizes for localization;
+  its adjacent menu is 48dp and has an accessibility label.
+- The branded quote roles now distinguish message/body versus attachment
+  labels and use the primary foreground on selected content. Custom/Classic
+  color maps are unchanged.
+- New instrumented metadata case draws upon real Android TextPaint and
+  StaticLayout to check Russian and RTL, long extension, empty extension,
+  large type and narrow/tiny width. During device QA, verify the business
+  start/stop text actually fits localized narrow widths, the menu and pinned
+  controls do not overlap, the pin animation doesn't cross the text, and
+  TalkBack reads the filename and download state.

@@ -40,6 +40,30 @@ import static org.junit.Assert.*;
 
 public class BananaGlassBackdropTest {
     @Test
+    public void documentMetadataStaysOneLineAndWithinTransferReserve() throws Exception {
+        Method method = ChatMessageCell.class.getDeclaredMethod("createDocumentInfoLayout",
+                String.class, String.class, android.text.TextPaint.class, int.class);
+        method.setAccessible(true);
+        android.text.TextPaint paint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        paint.setTextSize(AndroidUtilities.dp(12));
+        int width = AndroidUtilities.dp(250);
+        android.text.StaticLayout wide = (android.text.StaticLayout) method.invoke(null, "24.8 МБ", "APK", paint, width);
+        assertEquals("24.8 МБ · APK", wide.getText().toString());
+        assertEquals(1, wide.getLineCount());
+        assertTrue(wide.getWidth() >= paint.measureText("000.0 mm / 24.8 МБ"));
+        android.text.StaticLayout noExtension = (android.text.StaticLayout) method.invoke(null, "5 KB", "", paint, width);
+        assertEquals("5 KB", noExtension.getText().toString());
+        paint.setTextSize(AndroidUtilities.dp(20));
+        int narrow = AndroidUtilities.dp(90);
+        android.text.StaticLayout rtl = (android.text.StaticLayout) method.invoke(null, "٢٤ ميغابايت",
+                "APPLICATION/OCTET-STREAM", paint, narrow);
+        assertTrue(rtl.getLineCount() <= 1);
+        assertTrue(rtl.getWidth() <= narrow - AndroidUtilities.dp(30) + AndroidUtilities.dp(6));
+        android.text.StaticLayout tiny = (android.text.StaticLayout) method.invoke(null, "5 KB", "ZIP", paint, 0);
+        assertTrue(tiny.getWidth() > 0);
+    }
+
+    @Test
     public void rectangularRecordingPreservesAspectRatioAndScaledDrawingCoordinates() {
         GlassSourceBitmap source = new GlassSourceBitmap();
         Canvas recording = source.beginRecording(120, 160);

@@ -3,9 +3,8 @@ package org.telegram.ui.Business;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
+import android.graphics.Paint;
 import android.view.Gravity;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -90,12 +89,12 @@ public class BusinessBotButton extends FrameLayout {
         pauseButton = new ClickableAnimatedTextView(context);
         pauseButton.getDrawable().setHacks(true, true, true);
         pauseButton.setAnimationProperties(.75f, 0, 350, CubicBezierInterpolator.EASE_OUT_QUINT);
-        pauseButton.setScaleProperty(.6f);
+        pauseButton.setScaleProperty(.9f);
         pauseButton.setTypeface(AndroidUtilities.bold());
-        ThemeBind.selectorBackground(pauseButton, Theme.createSimpleSelectorRoundRectDrawable(dp(14), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), Theme.blendOver(Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), Theme.multAlpha(Color.WHITE, .12f))), ThemeBind.of(Theme.key_featuredStickers_addButton), null, resourcesProvider);
+        ThemeBind.selectorBackground(pauseButton, Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
         pauseButton.setTextSize(dp(14));
         pauseButton.setGravity(Gravity.RIGHT);
-        ThemeBind.textColor(pauseButton, Theme.key_featuredStickers_buttonText, resourcesProvider);
+        ThemeBind.textColor(pauseButton, Theme.key_chat_topPanelTitle, resourcesProvider);
         pauseButton.setPadding(dp(13), 0, dp(13), 0);
         pauseButton.setOnClickListener(v -> {
             paused = !paused;
@@ -119,11 +118,19 @@ public class BusinessBotButton extends FrameLayout {
         });
         pauseButton.setOnWidthUpdatedListener(this::updateTextRightPadding);
         pauseButton.setText(LocaleController.getString(paused ? R.string.BizBotStart : R.string.BizBotStop));
-        addView(pauseButton, LayoutHelper.createFrame(64, 28, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, 46, 0));
+        // Reserve the localized width of both states to keep rows steady while switching.
+        Paint actionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        actionPaint.setTypeface(AndroidUtilities.bold());
+        actionPaint.setTextSize(dp(14));
+        float actionWidthPixels = Math.max(actionPaint.measureText(LocaleController.getString(R.string.BizBotStart)),
+                actionPaint.measureText(LocaleController.getString(R.string.BizBotStop))) + dp(26);
+        float actionWidthDp = Math.max(64, actionWidthPixels / AndroidUtilities.density);
+        addView(pauseButton, LayoutHelper.createFrame((int) Math.ceil(actionWidthDp), 48, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, 48, 0));
 
         menuView = new ImageView(context);
         menuView.setScaleType(ImageView.ScaleType.CENTER);
         menuView.setImageResource(R.drawable.msg_mini_customize);
+        menuView.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
         ThemeBind.selectorBackground(menuView, Theme.createCircleSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 0, 0), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
         ThemeBind.colorFilter(menuView, Theme.key_chat_topPanelClose, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         menuView.setOnClickListener(e -> {
@@ -150,7 +157,7 @@ public class BusinessBotButton extends FrameLayout {
             itemOptions.setDimAlpha(0);
             itemOptions.show();
         });
-        addView(menuView, LayoutHelper.createFrame(32, 32, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 8, 0, 6, 0));
+        addView(menuView, LayoutHelper.createFrame(48, 48, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
     }
 
     private float leftMargin;

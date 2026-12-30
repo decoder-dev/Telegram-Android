@@ -153,9 +153,14 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                     }
                 }
                 if (cell.documentAttach != null && cell.documentAttachType == ChatMessageCell.DOCUMENT_ATTACH_TYPE_DOCUMENT) {
-                    String fileName = FileLoader.getAttachFileName(cell.documentAttach);
+                    String fileName = FileLoader.getDocumentFileName(cell.documentAttach);
                     if (fileName.indexOf('.') != -1) {
                         sb.append(formatString(R.string.AccDescrDocumentType, fileName.substring(fileName.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT)));
+                    }
+                    // A document in a link preview can have different messageText (the link).
+                    // Expose its full original filename even if the visible two lines elide it.
+                    if (!TextUtils.isEmpty(fileName) && !TextUtils.equals(fileName, cell.currentMessageObject.messageText)) {
+                        sb.append("\n").append(fileName).append("\n");
                     }
                 }
                 if (cell.currentMessageObject.richLayout != null && !cell.currentMessageObject.richLayout.blocks.isEmpty()) {
