@@ -19,6 +19,7 @@ import androidx.core.app.NotificationManagerCompat;
 import com.exteragram.messenger.ExteraConfig;
 import com.exteragram.messenger.utils.UpdaterUtils;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
@@ -122,12 +123,17 @@ public final class UpdateNotifier {
 
     public static final class UpdateJob extends JobService {
         private JobParameters active;
+        private java.util.concurrent.atomic.AtomicBoolean lifetime;
         @Override public boolean onStartJob(JobParameters params) {
             if (BuildVars.PM_BUILD || !ExteraConfig.checkUpdatesOnLaunch) return false;
+            if (lifetime != null) lifetime.set(false);
+            final java.util.concurrent.atomic.AtomicBoolean current = new java.util.concurrent.atomic.AtomicBoolean(true);
+            lifetime = current;
             active = params;
             try {
-                UpdaterUtils.checkUpdatesInBackground(() -> AndroidUtilities.runOnUIThread(() -> {
-                    if (active == params) {
+                UpdaterUtils.checkUpdatesInBackground(current::get, () -> AndroidUtilities.runOnUIThread(() -> {
+                    if (current.get() && active == params && lifetime == current) {
+                        lifetime = null;
                         active = null;
                         jobFinished(params, false);
                     }
@@ -135,14 +141,23 @@ public final class UpdateNotifier {
                 return true;
             } catch (RuntimeException failure) {
                 FileLog.e(failure);
+                current.set(false);
+                lifetime = null;
                 active = null;
                 return false;
             }
         }
 
         @Override public boolean onStopJob(JobParameters params) {
-            if (active == params) active = null;
-            // The periodic job will run again. Ignore the old completion.
+            // The framework can parcel a new JobParameters instance for the
+            // stop callback; identity equality is not a valid job-id check.
+            if (active != null && active.getJobId() == params.getJobId()) {
+                if (lifetime != null) lifetime.set(false);
+                lifetime = null;
+                active = null;
+            }
+            // The periodic job will run again. The worker observes the cancelled
+            // lifetime before network, at each response chunk and before side effects.
             return false;
         }
     }

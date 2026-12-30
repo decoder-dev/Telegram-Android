@@ -600,17 +600,12 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                     connection.setRequestProperty("User-Agent", userAgents[(int) Math.round(Math.random() * (userAgents.length - 1))]);
                     connection.setRequestProperty("Content-Type", "application/json");
 
-                    StringBuilder textBuilder = new StringBuilder();
                     if (!current.getAsBoolean()) return;
+                    String jsonString;
                     try (Reader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), Charsets.UTF_8))) {
-                        int c = 0;
-                        while ((c = reader.read()) != -1) {
-                            if (!current.getAsBoolean()) return;
-                            if (textBuilder.length() >= 4 * 1024 * 1024) throw new IOException("Translation response too large");
-                            textBuilder.append((char) c);
-                        }
+                        jsonString = org.telegram.messenger.banana.BoundedTextResponse.read(reader, 4 * 1024 * 1024, current);
                     }
-                    String jsonString = textBuilder.toString();
+                    if (jsonString == null || !current.getAsBoolean()) return;
 
                     JSONTokener tokener = new JSONTokener(jsonString);
                     JSONArray array = new JSONArray(tokener);
@@ -635,10 +630,11 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                         if (current.getAsBoolean()) done.run(finalResult, false);
                     });
                 } catch (Exception error) {
+                    if (!current.getAsBoolean()) return;
                     // Do not log URL/exception messages, which can include the user's source text.
                     FileLog.e("BananaGram: translation request failed (" + error.getClass().getSimpleName() + ")");
                     boolean limited = false;
-                    try { limited = connection != null && connection.getResponseCode() == 429; } catch (Exception ignored) {}
+                    try { limited = current.getAsBoolean() && connection != null && connection.getResponseCode() == 429; } catch (Exception ignored) {}
                     final boolean rateLimit = limited;
                     AndroidUtilities.runOnUIThread(() -> { if (current.getAsBoolean()) done.run(null, rateLimit); });
                 } finally {

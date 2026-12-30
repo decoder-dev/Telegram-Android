@@ -55,4 +55,30 @@ public class UpdaterUtilsTest {
         assertFalse(UpdaterUtils.matchesReleaseVersion("latest", "13.4.6"));
         assertFalse(UpdaterUtils.matchesReleaseVersion("999999999999.4.6", "13.4.6"));
     }
+    @Test
+    public void terminalQueryAndDelayedBroadcastFinalizeExactDownloadOnce() {
+        UpdaterUtils.Update update = new UpdaterUtils.Update("13.4.6-rc.27", "", "", "https://github.com/first.apk", "", "a".repeat(64));
+        UpdaterUtils.PendingDownload pending = new UpdaterUtils.PendingDownload(41, update, new File("ota/fixture.apk"), false);
+        java.util.concurrent.atomic.AtomicInteger verified = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.function.Consumer<UpdaterUtils.PendingDownload> verify = completed -> {
+            assertSame(pending, completed);
+            assertSame(update, completed.update);
+            verified.incrementAndGet();
+        };
+        assertFalse(pending.finishIfTerminal(UpdaterUtils.DOWNLOAD_QUERY_UNAVAILABLE, verify));
+        assertFalse(pending.finishIfTerminal(android.app.DownloadManager.STATUS_RUNNING, verify));
+        assertEquals(0, verified.get());
+        assertTrue(pending.finishIfTerminal(android.app.DownloadManager.STATUS_SUCCESSFUL, verify));
+        assertTrue(pending.finishIfTerminal(android.app.DownloadManager.STATUS_SUCCESSFUL, verify));
+        assertEquals("Polling and completion broadcast may see the same terminal result", 1, verified.get());
+    }
+
+    @Test
+    public void definitiveRemovalOrFailureAllowsRetryWithoutVerification() {
+        UpdaterUtils.Update update = new UpdaterUtils.Update("13.4.6-rc.27", "", "", "", "", "a".repeat(64));
+        for (int terminal : new int[]{UpdaterUtils.DOWNLOAD_ROW_MISSING, android.app.DownloadManager.STATUS_FAILED}) {
+            UpdaterUtils.PendingDownload pending = new UpdaterUtils.PendingDownload(41, update, new File("ota/fixture.apk"), false);
+            assertTrue(pending.finishIfTerminal(terminal, completed -> org.junit.Assert.fail("A failed/removed APK must not be installed")));
+        }
+    }
 }

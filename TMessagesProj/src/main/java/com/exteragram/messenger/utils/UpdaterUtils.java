@@ -64,11 +64,15 @@ public class UpdaterUtils {
     // Download and verification state is owned by otaQueue. A later release check
     // must not mutate the file/version/digest of an earlier download.
     private static PendingDownload pendingDownload;
+    static final int DOWNLOAD_QUERY_UNAVAILABLE = -1;
+    static final int DOWNLOAD_ROW_MISSING = -2;
+    private static final java.util.concurrent.atomic.AtomicBoolean installPending = new java.util.concurrent.atomic.AtomicBoolean();
     static final class PendingDownload {
         final long id;
         final Update update;
         final File file;
         final boolean automatic;
+        private boolean finalized;
 
         PendingDownload(long id, Update update, File file, boolean automatic) {
             this.id = id;
@@ -79,6 +83,16 @@ public class UpdaterUtils {
 
         boolean isCompletionFor(long finishedId) {
             return finishedId >= 0 && finishedId == id;
+        }
+
+        /** A terminal observation can arrive from either a query or the delayed broadcast. */
+        boolean finishIfTerminal(int status, java.util.function.Consumer<PendingDownload> success) {
+            if (finalized) return true;
+            if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED
+                    && status != DOWNLOAD_ROW_MISSING) return false;
+            finalized = true;
+            if (status == DownloadManager.STATUS_SUCCESSFUL) success.accept(this);
+            return true;
         }
     }
     private static final long updateCheckInterval = 24 * 3600000L;
@@ -115,91 +129,94 @@ public class UpdaterUtils {
 
     public static void checkUpdates(BaseFragment fragment, boolean manual, OnUpdateNotFound onUpdateNotFound,
             OnUpdateFound onUpdateFound, OnUpdateError onUpdateError) {
-        checkUpdates(fragment, manual, onUpdateNotFound, onUpdateFound, onUpdateError, updateCheckInterval, null);
+        checkUpdates(fragment, manual, onUpdateNotFound, onUpdateFound, onUpdateError, updateCheckInterval, () -> true, null);
     }
 
     /**
-     * The daily alarm's check. No screen is open, so a found release is announced with a
-     * notification. The interval is a little shorter than a day so an early inexact alarm
-     * does not skip a whole day. onFinished always runs, so the receiver can end its work.
+     * Periodic JobService check. A false lifetime predicate prevents deferred work,
+     * results and automatic downloads after the system stops this job.
      */
-    public static void checkUpdatesInBackground(Runnable onFinished) {
-        checkUpdates(null, false, null, null, null, updateCheckInterval - 4 * 3600000L, onFinished);
+    public static void checkUpdatesInBackground(java.util.function.BooleanSupplier jobCurrent, Runnable onFinished) {
+        checkUpdates(null, false, null, null, null, updateCheckInterval - 4 * 3600000L, jobCurrent, onFinished);
     }
 
     private static void checkUpdates(BaseFragment fragment, boolean manual, OnUpdateNotFound onUpdateNotFound,
-            OnUpdateFound onUpdateFound, OnUpdateError onUpdateError, long minInterval, Runnable onFinished) {
+            OnUpdateFound onUpdateFound, OnUpdateError onUpdateError, long minInterval,
+            java.util.function.BooleanSupplier jobCurrent, Runnable onFinished) {
+        java.util.function.BooleanSupplier current = () -> jobCurrent.getAsBoolean()
+                && (manual || ExteraConfig.checkUpdatesOnLaunch);
         long now = System.currentTimeMillis();
-        if (BuildVars.PM_BUILD
-                || (!manual && !ExteraConfig.checkUpdatesOnLaunch)
+        if (BuildVars.PM_BUILD || !current.getAsBoolean()
                 || (!manual && now - ExteraConfig.lastUpdateCheckTime < minInterval)
                 || (!manual && now - ExteraConfig.updateScheduleTimestamp < 60 * 60 * 1000L)
                 || !checkingForUpdates.compareAndSet(false, true)) {
-            if (onFinished != null) onFinished.run();
+            if (onFinished != null && jobCurrent.getAsBoolean()) onFinished.run();
             return;
         }
 
         boolean queued = otaQueue.postRunnable(() -> {
             HttpURLConnection connection = null;
             try {
+                if (!current.getAsBoolean()) return;
                 connection = (HttpURLConnection) new URI(RELEASES_URI).toURL().openConnection();
                 connection.setRequestMethod("GET");
                 connection.setConnectTimeout(15000);
                 connection.setReadTimeout(20000);
                 connection.setRequestProperty("User-Agent", TranslatorUtils.formatUserAgent());
                 connection.setRequestProperty("Accept", "application/vnd.github+json");
-                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                    throw new IllegalStateException("GitHub release check returned HTTP " + connection.getResponseCode());
+                if (!current.getAsBoolean()) return;
+                int code = connection.getResponseCode();
+                if (!current.getAsBoolean()) return;
+                if (code != HttpURLConnection.HTTP_OK) {
+                    throw new IllegalStateException("GitHub release check returned HTTP " + code);
                 }
 
-                var textBuilder = new StringBuilder();
+                String response;
                 try (Reader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
-                    int c;
-                    while ((c = reader.read()) != -1) {
-                        if (textBuilder.length() >= 2_000_000) {
-                            throw new IllegalStateException("GitHub release response is too large");
-                        }
-                        textBuilder.append((char) c);
-                    }
+                    response = org.telegram.messenger.banana.BoundedTextResponse.read(reader, 2_000_000, current);
                 }
+                if (response == null || !current.getAsBoolean()) return;
 
-                Update update = findUpdate(new JSONArray(textBuilder.toString()));
-                if (!manual && !ExteraConfig.checkUpdatesOnLaunch) return;
+                Update update = findUpdate(new JSONArray(response));
+                if (!current.getAsBoolean()) return;
                 ExteraConfig.editor.putLong("lastUpdateCheckTime", ExteraConfig.lastUpdateCheckTime = System.currentTimeMillis()).apply();
                 if (update != null) {
-                    if (fragment == null && !manual) {
+                    if (fragment == null && !manual && current.getAsBoolean()) {
                         // Background check: nothing on screen would show the sheet.
                         org.telegram.messenger.banana.UpdateNotifier.notifyAvailable(update.version);
                     }
-                    if (!manual && ExteraConfig.checkUpdatesOnLaunch && ExteraConfig.autoDownloadUpdates) {
+                    if (!manual && current.getAsBoolean() && ExteraConfig.autoDownloadUpdates) {
                         downloadApkOnQueue(ApplicationLoader.applicationContext, update,
-                                "BananaGram " + update.version, true);
+                                "BananaGram " + update.version, true,
+                                () -> current.getAsBoolean() && ExteraConfig.autoDownloadUpdates);
                     } else if (fragment != null) {
                         AndroidUtilities.runOnUIThread(() -> {
+                            if (!current.getAsBoolean()) return;
                             (new UpdaterBottomSheet(fragment.getContext(), fragment, true, update)).show();
                             if (onUpdateFound != null) onUpdateFound.run();
                         });
                     }
                 } else {
                     if (manual && onUpdateNotFound != null)
-                        AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
+                        AndroidUtilities.runOnUIThread(() -> { if (current.getAsBoolean()) onUpdateNotFound.run(); });
                 }
             } catch (Exception e) {
+                if (!current.getAsBoolean()) return;
                 FileLog.e(e);
                 if (manual) {
                     Runnable callback = onUpdateError != null ? onUpdateError::run
                             : onUpdateNotFound != null ? onUpdateNotFound::run : null;
-                    if (callback != null) AndroidUtilities.runOnUIThread(callback);
+                    if (callback != null) AndroidUtilities.runOnUIThread(() -> { if (current.getAsBoolean()) callback.run(); });
                 }
             } finally {
                 if (connection != null) connection.disconnect();
                 checkingForUpdates.set(false);
-                if (onFinished != null) onFinished.run();
+                if (onFinished != null && jobCurrent.getAsBoolean()) onFinished.run();
             }
         }, 200);
         if (!queued) {
             checkingForUpdates.set(false);
-            if (onFinished != null) onFinished.run();
+            if (onFinished != null && jobCurrent.getAsBoolean()) onFinished.run();
         }
     }
 
@@ -291,11 +308,12 @@ public class UpdaterUtils {
     public static void downloadApk(Context context, Update update, String title) {
         if (context == null) return;
         Context app = context.getApplicationContext();
-        otaQueue.postRunnable(() -> downloadApkOnQueue(app, update, title, false));
+        otaQueue.postRunnable(() -> downloadApkOnQueue(app, update, title, false, () -> true));
     }
 
-    private static void downloadApkOnQueue(Context context, Update update, String title, boolean automatic) {
-        if (context == null || update == null || !update.isNew() || update.digest == null
+    private static void downloadApkOnQueue(Context context, Update update, String title, boolean automatic,
+                                           java.util.function.BooleanSupplier current) {
+        if (!current.getAsBoolean() || context == null || update == null || !update.isNew() || update.digest == null
                 || !isSafeReleaseUrl(update.downloadURL) || downloadInProgress(context)) return;
         File directory = otaDirectory(context);
         if (directory == null) return;
@@ -303,11 +321,12 @@ public class UpdaterUtils {
         if (file.isFile()) {
             // A completed file may be reused only after checking this exact release.
             if (verifyApk(file, update.digest, update.version, context)) {
-                if (!automatic) requestVerifiedInstall(context, file);
+                if (current.getAsBoolean() && !automatic) requestVerifiedInstall(context, file);
                 return;
             }
-            if (!file.delete()) return;
+            if (!current.getAsBoolean() || !file.delete()) return;
         }
+        if (!current.getAsBoolean()) return;
         try {
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(update.downloadURL));
             if (automatic) {
@@ -323,7 +342,15 @@ public class UpdaterUtils {
             DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
             if (manager == null) return;
             registerReceiverOnce(context);
-            pendingDownload = new PendingDownload(manager.enqueue(request), update, file, automatic);
+            if (!current.getAsBoolean()) return;
+            long id = manager.enqueue(request);
+            // The system can stop a job concurrently with enqueue. Cancel only this request
+            // if the lifetime ended while crossing the DownloadManager binder.
+            if (!current.getAsBoolean()) {
+                manager.remove(id);
+                return;
+            }
+            pendingDownload = new PendingDownload(id, update, file, automatic);
         } catch (Exception e) {
             pendingDownload = null;
             FileLog.e(e);
@@ -347,32 +374,53 @@ public class UpdaterUtils {
         receiverRegistered = true;
     }
 
-    /** A missed completion broadcast must not leave the updater stuck until the app restarts. */
+    /** Resolve a missed completion on otaQueue before another request or cache cleanup can run. */
     private static boolean downloadInProgress(Context context) {
+        if (installPending.get()) return true;
         if (pendingDownload == null) return false;
-        int status = downloadStatus(context, pendingDownload.id);
-        if (status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING
-                || status == DownloadManager.STATUS_PAUSED) return true;
-        pendingDownload = null;
-        return false;
+        if (!finishDownload(context, pendingDownload.id)) return true;
+        return installPending.get();
+    }
+
+    private static boolean finishDownload(Context context, long id) {
+        PendingDownload download = pendingDownload;
+        if (download == null || !download.isCompletionFor(id)) return false;
+        final int status = downloadStatus(context, id);
+        boolean terminal = download.finishIfTerminal(status, completed -> {
+            boolean valid = verifyApk(completed.file, completed.update.digest, completed.update.version, context);
+            if (!valid) completed.file.delete();
+            else if (!completed.automatic) requestVerifiedInstall(context, completed.file);
+        });
+        if (terminal) pendingDownload = null;
+        return terminal;
     }
 
     private static int downloadStatus(Context context, long id) {
         DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
         if (manager != null) {
             try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    return cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
-                }
+                if (cursor == null) return DOWNLOAD_QUERY_UNAVAILABLE;
+                if (!cursor.moveToFirst()) return DOWNLOAD_ROW_MISSING;
+                return cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
             } catch (Exception e) {
                 FileLog.e(e);
             }
         }
-        return -1;
+        // Never discard an accepted request on a transient binder/query failure.
+        return DOWNLOAD_QUERY_UNAVAILABLE;
     }
 
     private static void requestVerifiedInstall(Context context, File file) {
-        AndroidUtilities.runOnUIThread(() -> showVerifiedInstall(context, file));
+        if (!installPending.compareAndSet(false, true)) return;
+        AndroidUtilities.runOnUIThread(() -> {
+            try {
+                showVerifiedInstall(context, file);
+            } catch (Exception e) {
+                FileLog.e(e);
+            } finally {
+                installPending.set(false);
+            }
+        });
     }
 
     private static void showVerifiedInstall(Context context, File file) {
@@ -591,18 +639,7 @@ public class UpdaterUtils {
                 if (finishedId < 0) return;
                 Context app = context.getApplicationContext();
                 // A broadcast must not hash hundreds of megabytes on the main looper.
-                otaQueue.postRunnable(() -> {
-                    PendingDownload download = pendingDownload;
-                    if (download == null || !download.isCompletionFor(finishedId)) return;
-                    int status = downloadStatus(app, finishedId);
-                    if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return;
-                    pendingDownload = null;
-                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                        boolean valid = verifyApk(download.file, download.update.digest, download.update.version, app);
-                        if (!valid) download.file.delete();
-                        else if (!download.automatic) requestVerifiedInstall(app, download.file);
-                    }
-                });
+                otaQueue.postRunnable(() -> finishDownload(app, finishedId));
             } else if (DownloadManager.ACTION_NOTIFICATION_CLICKED.equals(action)) {
                 try {
                     Intent viewDownloadIntent = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS);
