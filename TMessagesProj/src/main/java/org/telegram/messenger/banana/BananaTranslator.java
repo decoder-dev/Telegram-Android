@@ -51,48 +51,63 @@ public final class BananaTranslator {
     }
 
     public static void translateFrom(int account, String text, String fromLng, String toLng, Utilities.Callback2<String, Boolean> done) {
-        int[] order = order(account);
+        translateFrom(AccountScope.capture(account), text, fromLng, toLng, done);
+    }
+    public static void translate(AccountScope scope, String text, String toLng, Utilities.Callback2<String, Boolean> done) {
+        translateFrom(scope, text, null, toLng, done);
+    }
+    private static void translateFrom(AccountScope scope, String text, String fromLng, String toLng, Utilities.Callback2<String, Boolean> done) {
+        if (!scope.isCurrent()) return;
+        int[] order = order(scope.account);
         if (order.length == 0) order = new int[]{TranslationPolicy.GOOGLE};
-        next(account, text, fromLng, toLng, order, 0, false, done);
+        next(scope, text, fromLng, toLng, order, 0, false, done);
     }
 
     public static void translate(int account, String text, String toLng, int[] order, Utilities.Callback2<String, Boolean> done) {
-        next(account, text, null, toLng, order, 0, false, done);
+        translate(AccountScope.capture(account), text, toLng, order, done);
+    }
+    public static void translate(AccountScope scope, String text, String toLng, int[] order, Utilities.Callback2<String, Boolean> done) {
+        next(scope, text, null, toLng, order.clone(), 0, false, done);
     }
 
-    private static void next(int account, String text, String fromLng, String toLng, int[] order, int index, boolean limited, Utilities.Callback2<String, Boolean> done) {
+    private static void next(AccountScope scope, String text, String fromLng, String toLng, int[] order, int index, boolean limited, Utilities.Callback2<String, Boolean> done) {
+        if (!scope.isCurrent()) return;
         if (index >= order.length) {
             done.run(null, limited);
             return;
         }
         int backend = order[index];
         if (backend == TranslationPolicy.GOOGLE) {
-            TranslateAlert2.alternativeTranslate(text, fromLng, toLng, (result, rateLimit) -> {
+            TranslateAlert2.alternativeTranslate(text, fromLng, toLng, scope::isCurrent, (result, rateLimit) -> {
+                if (!scope.isCurrent()) return;
                 if (result != null) done.run(result, false);
-                else next(account, text, fromLng, toLng, order, index + 1, limited || Boolean.TRUE.equals(rateLimit), done);
+                else next(scope, text, fromLng, toLng, order, index + 1, limited || Boolean.TRUE.equals(rateLimit), done);
             });
             return;
         }
-        final String key = BananaConfig.getString(account, backend == TranslationPolicy.DEEPL
+        final String key = BananaConfig.getString(scope.account, backend == TranslationPolicy.DEEPL
                 ? BananaConfig.StringValue.DEEPL_API_KEY : BananaConfig.StringValue.YANDEX_API_KEY).trim();
         QUEUE.postRunnable(() -> {
+            if (!scope.isCurrent()) return;
             boolean[] rateLimit = new boolean[1];
             String result = null;
             try {
-                result = backend == TranslationPolicy.DEEPL ? deepl(key, text, toLng, rateLimit) : yandex(key, text, toLng, rateLimit);
+                result = backend == TranslationPolicy.DEEPL ? deepl(scope, key, text, toLng, rateLimit) : yandex(scope, key, text, toLng, rateLimit);
             } catch (Throwable error) {
                 // Only the error type: the request carries the user's text and key.
                 FileLog.e("BananaGram: translation request failed (" + error.getClass().getSimpleName() + ")");
             }
             final String translated = result;
             AndroidUtilities.runOnUIThread(() -> {
+                if (!scope.isCurrent()) return;
                 if (translated != null && !translated.isEmpty()) done.run(translated, false);
-                else next(account, text, fromLng, toLng, order, index + 1, limited || rateLimit[0], done);
+                else next(scope, text, fromLng, toLng, order, index + 1, limited || rateLimit[0], done);
             });
         });
     }
 
-    private static String post(String url, String authorization, String body, boolean[] rateLimit) throws Exception {
+    private static String post(AccountScope scope, String url, String authorization, String body, boolean[] rateLimit) throws Exception {
+        if (!scope.isCurrent()) return null;
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         try {
             connection.setConnectTimeout(15000);
@@ -104,7 +119,9 @@ public final class BananaTranslator {
             connection.setRequestProperty("Authorization", authorization);
             connection.setRequestProperty("Content-Type", "application/json");
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            if (!scope.isCurrent()) return null;
             try (OutputStream out = connection.getOutputStream()) {
+                if (!scope.isCurrent()) return null;
                 out.write(bytes);
             }
             int code = connection.getResponseCode();
@@ -134,19 +151,19 @@ public final class BananaTranslator {
         return out.toString();
     }
 
-    private static String deepl(String key, String text, String toLng, boolean[] rateLimit) throws Exception {
+    private static String deepl(AccountScope scope, String key, String text, String toLng, boolean[] rateLimit) throws Exception {
         if (!TranslationPolicy.hasKey(key)) return null;
         List<String> texts = Collections.singletonList(text);
-        String response = post("https://" + TranslationPolicy.deeplHost(key) + "/v2/translate", "DeepL-Auth-Key " + key,
+        String response = post(scope, "https://" + TranslationPolicy.deeplHost(key) + "/v2/translate", "DeepL-Auth-Key " + key,
                 TranslationPolicy.deeplBody(texts, toLng), rateLimit);
         return firstTranslation(response, "text");
     }
 
-    private static String yandex(String key, String text, String toLng, boolean[] rateLimit) throws Exception {
+    private static String yandex(AccountScope scope, String key, String text, String toLng, boolean[] rateLimit) throws Exception {
         if (!TranslationPolicy.hasKey(key)) return null;
         StringBuilder out = new StringBuilder();
         for (String chunk : TranslationPolicy.yandexChunks(text)) {
-            String response = post("https://translate.api.cloud.yandex.net/translate/v2/translate", "Api-Key " + key,
+            String response = post(scope, "https://translate.api.cloud.yandex.net/translate/v2/translate", "Api-Key " + key,
                     TranslationPolicy.yandexBody(Collections.singletonList(chunk), toLng), rateLimit);
             String part = firstTranslation(response, "text");
             if (part == null) return null;

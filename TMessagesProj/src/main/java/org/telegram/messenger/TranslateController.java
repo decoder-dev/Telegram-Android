@@ -1106,6 +1106,8 @@ public class TranslateController extends BaseController {
     }
 
     private static class PendingTranslation {
+        final org.telegram.messenger.banana.AccountScope scope;
+        PendingTranslation(int account) { scope = org.telegram.messenger.banana.AccountScope.capture(account); }
         Runnable runnable;
         ArrayList<Integer> messageIds = new ArrayList<>();
         ArrayList<TLRPC.TL_textWithEntities> messageTexts = new ArrayList<>();
@@ -1150,11 +1152,16 @@ public class TranslateController extends BaseController {
             }
 
             if (dialogPendingTranslations.isEmpty()) {
-                dialogPendingTranslations.add(pendingTranslation = new PendingTranslation());
+                dialogPendingTranslations.add(pendingTranslation = new PendingTranslation(currentAccount));
             } else {
                 pendingTranslation = dialogPendingTranslations.get(dialogPendingTranslations.size() - 1);
             }
 
+            if (!pendingTranslation.scope.isCurrent()) {
+                AndroidUtilities.cancelRunOnUIThread(pendingTranslation.runnable);
+                dialogPendingTranslations.remove(pendingTranslation);
+                dialogPendingTranslations.add(pendingTranslation = new PendingTranslation(currentAccount));
+            }
             if (pendingTranslation.messageIds.contains(message.getId())) {
                 return;
             }
@@ -1174,7 +1181,7 @@ public class TranslateController extends BaseController {
                 pendingTranslation.messageIds.size() + 1 >= MAX_MESSAGES_PER_REQUEST) {
                 AndroidUtilities.cancelRunOnUIThread(pendingTranslation.runnable);
                 AndroidUtilities.runOnUIThread(pendingTranslation.runnable); // without timeout
-                dialogPendingTranslations.add(pendingTranslation = new PendingTranslation());
+                dialogPendingTranslations.add(pendingTranslation = new PendingTranslation(currentAccount));
             }
 
             if (pendingTranslation.runnable != null) {
@@ -1189,6 +1196,7 @@ public class TranslateController extends BaseController {
             pendingTranslation.symbolsCount += messageSymbolsCount;
             final PendingTranslation pendingTranslation1 = pendingTranslation;
             pendingTranslation.runnable = () -> {
+                if (!pendingTranslation1.scope.isCurrent()) return;
                 synchronized (TranslateController.this) {
                     ArrayList<PendingTranslation> dialogPendingTranslations1 = pendingTranslations.get(dialogId);
                     if (dialogPendingTranslations1 != null) {
@@ -1207,7 +1215,9 @@ public class TranslateController extends BaseController {
                         final int id = pendingTranslation1.messageIds.get(i);
                         final Utilities.Callback4<Boolean, Integer, TLRPC.TL_textWithEntities, String> _callback = pendingTranslation1.callbacks.get(i);
                         final String _text = pendingTranslation1.messageTexts.get(i).text;
-                        org.telegram.messenger.banana.BananaTranslator.translate(currentAccount, _text, toLanguage, (result, rateLimit) -> {
+                        if (!pendingTranslation1.scope.isCurrent()) return;
+                        org.telegram.messenger.banana.BananaTranslator.translate(pendingTranslation1.scope, _text, toLanguage, (result, rateLimit) -> {
+                            if (!pendingTranslation1.scope.isCurrent()) return;
                             if (result != null) {
                                 final TLRPC.TL_textWithEntities resultWithEntities = new TLRPC.TL_textWithEntities();
                                 resultWithEntities.text = result;
@@ -1251,6 +1261,7 @@ public class TranslateController extends BaseController {
                 req.to_lang = normalizeLanguage(pendingTranslation1.language);
 
                 final int reqId = getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (!pendingTranslation1.scope.isCurrent()) return;
                     final ArrayList<Integer> ids;
                     final ArrayList<Utilities.Callback4<Boolean, Integer, TLRPC.TL_textWithEntities, String>> callbacks;
                     final ArrayList<TLRPC.TL_textWithEntities> texts;
@@ -1272,7 +1283,9 @@ public class TranslateController extends BaseController {
                             final int id = ids.get(i);
                             final Utilities.Callback4<Boolean, Integer, TLRPC.TL_textWithEntities, String> _callback = callbacks.get(i);
                             final String _text = texts.get(i).text;
-                            org.telegram.messenger.banana.BananaTranslator.translate(currentAccount, _text, toLanguage, (result, rateLimit) -> {
+                            if (!pendingTranslation1.scope.isCurrent()) return;
+                            org.telegram.messenger.banana.BananaTranslator.translate(pendingTranslation1.scope, _text, toLanguage, (result, rateLimit) -> {
+                                if (!pendingTranslation1.scope.isCurrent()) return;
                                 if (result != null) {
                                     final TLRPC.TL_textWithEntities resultWithEntities = new TLRPC.TL_textWithEntities();
                                     resultWithEntities.text = result;
@@ -1293,7 +1306,9 @@ public class TranslateController extends BaseController {
                             final int id = ids.get(i);
                             final Utilities.Callback4<Boolean, Integer, TLRPC.TL_textWithEntities, String> _callback = callbacks.get(i);
                             final String _text = texts.get(i).text;
-                            org.telegram.messenger.banana.BananaTranslator.translate(currentAccount, _text, toLanguage, fallback, (result, rateLimit) -> {
+                            if (!pendingTranslation1.scope.isCurrent()) return;
+                            org.telegram.messenger.banana.BananaTranslator.translate(pendingTranslation1.scope, _text, toLanguage, fallback, (result, rateLimit) -> {
+                                if (!pendingTranslation1.scope.isCurrent()) return;
                                 if (result != null) {
                                     final TLRPC.TL_textWithEntities resultWithEntities = new TLRPC.TL_textWithEntities();
                                     resultWithEntities.text = result;

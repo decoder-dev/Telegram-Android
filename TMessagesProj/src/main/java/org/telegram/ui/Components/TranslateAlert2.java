@@ -526,12 +526,17 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
     }
 
     public static void alternativeTranslate(String text, String fromLng, String toLng, Utilities.Callback2<String, Boolean> done) {
-        if (done == null) return;
+        alternativeTranslate(text, fromLng, toLng, () -> true, done);
+    }
+
+    public static void alternativeTranslate(String text, String fromLng, String toLng,
+                                            java.util.function.BooleanSupplier current, Utilities.Callback2<String, Boolean> done) {
+        if (done == null || !current.getAsBoolean()) return;
         if (fromLng == null) {
             LanguageDetector.detectLanguage(text, lng -> {
-                alternativeTranslate(text, lng, toLng, done);
+                alternativeTranslate(text, lng, toLng, current, done);
             }, e -> {
-                alternativeTranslate(text, "en", toLng, done);
+                alternativeTranslate(text, "en", toLng, current, done);
             });
             return;
         }
@@ -546,7 +551,8 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
             final boolean[] fullyDone = new boolean[1];
             for (int i = 0; i < parts.size(); ++i) {
                 final int index = i;
-                alternativeTranslateInternal(parts.get(i), fromLng, toLng, (res, rateLimit) -> {
+                alternativeTranslateInternal(parts.get(i), fromLng, toLng, current, (res, rateLimit) -> {
+                    if (!current.getAsBoolean()) return;
                     if (fullyDone[0]) return;
                     if (res != null) {
                         results.set(index, res);
@@ -568,14 +574,15 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                 });
             }
         } else {
-            alternativeTranslateInternal(etext, fromLng, toLng, done);
+            alternativeTranslateInternal(etext, fromLng, toLng, current, done);
         }
     }
-    private static void alternativeTranslateInternal(String text, String fromLng, String toLng, Utilities.Callback2<String, Boolean> done) {
-        if (done == null) return;
+    private static void alternativeTranslateInternal(String text, String fromLng, String toLng, java.util.function.BooleanSupplier current, Utilities.Callback2<String, Boolean> done) {
+        if (done == null || !current.getAsBoolean()) return;
         new Thread() {
             @Override
             public void run() {
+                if (!current.getAsBoolean()) return;
                 String uri;
                 HttpURLConnection connection = null;
                 try {
@@ -587,13 +594,19 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                     uri += text;
                     connection = (HttpURLConnection) new URI(uri).toURL().openConnection();
                     connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(15000);
+                    connection.setReadTimeout(15000);
+                    connection.setInstanceFollowRedirects(false);
                     connection.setRequestProperty("User-Agent", userAgents[(int) Math.round(Math.random() * (userAgents.length - 1))]);
                     connection.setRequestProperty("Content-Type", "application/json");
 
                     StringBuilder textBuilder = new StringBuilder();
+                    if (!current.getAsBoolean()) return;
                     try (Reader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), Charsets.UTF_8))) {
                         int c = 0;
                         while ((c = reader.read()) != -1) {
+                            if (!current.getAsBoolean()) return;
+                            if (textBuilder.length() >= 4 * 1024 * 1024) throw new IOException("Translation response too large");
                             textBuilder.append((char) c);
                         }
                     }
@@ -619,27 +632,17 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                         result = "\n" + result;
                     final String finalResult = result;
                     AndroidUtilities.runOnUIThread(() -> {
-                        if (done != null)
-                            done.run(finalResult, false);
+                        if (current.getAsBoolean()) done.run(finalResult, false);
                     });
-                } catch (Exception e) {
-                    try {
-                        Log.e("translate", "failed to translate a text " + (connection != null ? connection.getResponseCode() : null) + " " + (connection != null ? connection.getResponseMessage() : null));
-                    } catch (IOException ioException) {
-                        ioException.printStackTrace();
-                    }
-                    e.printStackTrace();
-
-                    try {
-                        final boolean rateLimit = connection != null && connection.getResponseCode() == 429;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            done.run(null, rateLimit);
-                        });
-                    } catch (Exception e2) {
-                        AndroidUtilities.runOnUIThread(() -> {
-                            done.run(null, false);
-                        });
-                    }
+                } catch (Exception error) {
+                    // Do not log URL/exception messages, which can include the user's source text.
+                    FileLog.e("BananaGram: translation request failed (" + error.getClass().getSimpleName() + ")");
+                    boolean limited = false;
+                    try { limited = connection != null && connection.getResponseCode() == 429; } catch (Exception ignored) {}
+                    final boolean rateLimit = limited;
+                    AndroidUtilities.runOnUIThread(() -> { if (current.getAsBoolean()) done.run(null, rateLimit); });
+                } finally {
+                    if (connection != null) connection.disconnect();
                 }
             }
         }.start();

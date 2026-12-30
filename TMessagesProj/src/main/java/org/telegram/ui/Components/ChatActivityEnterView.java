@@ -15728,18 +15728,28 @@ public class ChatActivityEnterView extends FrameLayout implements
         CharSequence field = getFieldText();
         if (field == null) return;
         final String original = field.toString();
+        final org.telegram.messenger.banana.AccountScope scope = org.telegram.messenger.banana.AccountScope.capture(currentAccount);
+        final long originalDialog = dialog_id;
+        final ChatActivity originalFragment = parentFragment;
         int[] order = org.telegram.messenger.banana.BananaTranslator.order(currentAccount);
         if (order.length == 0) order = new int[]{org.telegram.messenger.banana.TranslationPolicy.GOOGLE};
-        org.telegram.messenger.banana.BananaTranslator.translate(currentAccount, original, language, order, (result, rateLimit) -> {
+        org.telegram.messenger.banana.BananaTranslator.translate(scope, original, language, order, (result, rateLimit) -> {
             CharSequence now = getFieldText();
-            if (now == null || !original.equals(now.toString()) || parentFragment == null) return;
+            if (!scope.isCurrent() || currentAccount != scope.account || dialog_id != originalDialog ||
+                    parentFragment == null || parentFragment != originalFragment || now == null || !original.equals(now.toString())) return;
             if (result == null) {
                 BulletinFactory.of(parentFragment).createErrorBulletin(LocaleController.getString(R.string.BananaTranslateDraftFailed)).show();
                 return;
             }
             setFieldText(result);
             BulletinFactory.of(parentFragment).createSimpleBulletin(R.raw.msg_translate, LocaleController.getString(R.string.BananaTranslateDraftDone),
-                    LocaleController.getString(R.string.Undo), () -> setFieldText(original)).show();
+                    LocaleController.getString(R.string.Undo), () -> {
+                        CharSequence latest = getFieldText();
+                        if (scope.isCurrent() && currentAccount == scope.account && dialog_id == originalDialog
+                                && parentFragment == originalFragment && latest != null && result.equals(latest.toString())) {
+                            setFieldText(original);
+                        }
+                    }).show();
         });
     }
 
