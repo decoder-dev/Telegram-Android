@@ -212,10 +212,12 @@ SUITE = ('org.telegram.banana.MediaConversionAndroidTest,org.telegram.banana.Vid
          'org.telegram.banana.GlassGlareTest,org.telegram.banana.BananaGlassBackdropTest,'
          'org.telegram.banana.WidgetFrameNodeTest,org.telegram.banana.WidgetResourceLifetimeTest,'
          'org.telegram.banana.GlassLifecycleTest,'
-         'org.telegram.messenger.banana.HistoryEvictionTest')
+         'org.telegram.messenger.banana.HistoryEvictionTest,'
+         'org.telegram.banana.Official135MigrationTest,org.telegram.banana.Official135FeatureTest')
 
 
-SETTINGS_TEST = 'org.telegram.banana.BananaSmokeTest#settingsRenderAndToggleIndependentlyForEachAccount'
+SETTINGS_TEST = ('org.telegram.banana.BananaSmokeTest#settingsRenderAndToggleIndependentlyForEachAccount,'
+                 'org.telegram.banana.Official135FeatureTest#officialMessageStylePickerPersistsAndIsAccessibleInEveryPalette')
 RUNNER = 'org.telegram.messenger.web.test/androidx.test.runner.AndroidJUnitRunner'
 
 
@@ -262,7 +264,7 @@ def record_host_memory(label):
 def run_suite():
     if device['api'] < 35:
         result, failed = run_instrumentation(SUITE)
-        return result, not suite_passed(result, failed, minimum=101)
+        return result, not suite_passed(result, failed, minimum=107)
 
     # Exercise the real shader first in a cold process, then release HWUI state between
     # locale/palette cases. Retain every case's screenshots in the same output directory.
@@ -274,11 +276,11 @@ def run_suite():
         result, failed = run_instrumentation(SETTINGS_TEST, variant=variant)
         record_host_memory(f'after settings {variant}')
         output.append(f'--- settings {variant} ---\n{result}')
-        if not suite_passed(result, failed):
+        if not suite_passed(result, failed, minimum=2):
             return '\n'.join(output), True
     result, failed = run_instrumentation(SUITE, excluded=SETTINGS_TEST)
     output.append(f'--- remaining tests ---\n{result}')
-    return '\n'.join(output), not suite_passed(result, failed, minimum=100)
+    return '\n'.join(output), not suite_passed(result, failed, minimum=105)
 
 
 logcat_stream_path = args.output_dir / 'logcat-stream.log'

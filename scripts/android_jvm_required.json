@@ -1,0 +1,458 @@
+{
+  "com.exteragram.messenger.utils.UpdaterUtilsTest": [
+    "comparesReleaseCandidatesNumerically",
+    "completedDownloadRetainsItsOwnReleaseAndRejectsUnrelatedBroadcast",
+    "definitiveRemovalOrFailureAllowsRetryWithoutVerification",
+    "onlyTheExactWellFormedReleaseVersionCanBeInstalled",
+    "readsGitHubTimestampsAsUtc",
+    "rejectsUnsupportedTagFormatsAsEqual",
+    "stableReleaseIsNewerThanItsReleaseCandidate",
+    "terminalQueryAndDelayedBroadcastFinalizeExactDownloadOnce"
+  ],
+  "org.telegram.messenger.ChannelPtsQueryTest": [
+    "singleChannelAndLargeSlicesUseTheSameProjection",
+    "usesNegativeDialogIdsWithoutTruncation"
+  ],
+  "org.telegram.messenger.DirListingTest": [
+    "hugeDirectoryStopsWithoutKeepingNames",
+    "missingDirectoryIsUnreadable",
+    "smallDirectoryKeepsEveryName"
+  ],
+  "org.telegram.messenger.DownloadFileCommitTest": [
+    "collisionDoesNotDestroyEitherFileOrLeakStaging",
+    "fallbackPublishesAllBytesAndOnlyRemovesTemp",
+    "fallbackRunsBeforeThirdFailureExits",
+    "missingSourceNeverCreatesEmptyDestination",
+    "themeKeepsItsSource"
+  ],
+  "org.telegram.messenger.LivePhotoCacheTest": [
+    "cacheStaysBounded",
+    "livePhotoOffsetsAreRemembered",
+    "sameFileIsReusedUntilItChanges"
+  ],
+  "org.telegram.messenger.MotionPhotoProbeTest": [
+    "jpegMagic",
+    "nonJpegIsNotScannedAsXmp",
+    "readsXmpFromTheApp1Segment",
+    "stopsWhenThePacketIsPastTheBudget"
+  ],
+  "org.telegram.messenger.banana.AccountSlotsTest": [
+    "firstThreeAccountsKeepTheirSummaryIds",
+    "summaryIdsAreUniqueAndSkipServiceNotifications",
+    "tenSlotsForEveryone"
+  ],
+  "org.telegram.messenger.banana.AdminTitlesTest": [
+    "blankLookingTitlesAreInvisible",
+    "emptyAndMissingTitlesAreLeftToTelegram",
+    "realTitlesStayVisible"
+  ],
+  "org.telegram.messenger.banana.ApkSigningPolicyTest": [
+    "requiresTheInstalledSignerSet"
+  ],
+  "org.telegram.messenger.banana.AudioEffectsTest": [
+    "cutsNeedNoHeadroomAndFlatSettingsChangeNothing",
+    "echoRepeatsAnImpulseAfterItsDelay",
+    "equalizerAppliesOnlyWhereTheSettingsSay",
+    "equalizerBoostsItsBandAfterHeadroom",
+    "fullScaleInputNeverOverflowsAndOutputIsDeterministic",
+    "liveseyPresetMatchesTheTunedIosValues",
+    "peakAndShelfFiltersHaveTheirGainWhereExpected",
+    "pitchShiftMovesAnOctave",
+    "presetsFollowTheIosTable",
+    "referencePitchCapStopsAtNineSemitones",
+    "referencePitchPullsAVoiceTowardsTheReference",
+    "reverbLeavesATailAndSilenceStaysSilent",
+    "roundVideoBitratesMatchIos",
+    "sampleConversionSaturatesAndTheLimiterStaysBelowFullScale"
+  ],
+  "org.telegram.messenger.banana.BananaGlassStyleTest": [
+    "edgeStrengthIsIndependentFromTintAndOtherEdges",
+    "tintPreservesRgbAndOriginalTransparency"
+  ],
+  "org.telegram.messenger.banana.BananaLocalPinsTest": [
+    "idsRoundTripWithoutDuplicatesOrJunk",
+    "onlyPinsOverTheLimitStayLocal"
+  ],
+  "org.telegram.messenger.banana.BananaMessageMenuTest": [
+    "duplicateKeysKeepTheirRelativeOrder",
+    "emptySettingsKeepTheMenuAsIs",
+    "hiddenItemsAreRemoved",
+    "orderedItemsMoveAndUnkeyedOnesKeepTheirSlot",
+    "unknownStoredKeysAreIgnoredAndMissingOnesAppended"
+  ],
+  "org.telegram.messenger.banana.BananaPaletteTest": [
+    "creamIsReadable",
+    "graphiteIsReadable",
+    "lightAndDarkPalettesAreMarkedCorrectly"
+  ],
+  "org.telegram.messenger.banana.BananaPerfGuardTest": [
+    "aSecondBurstTriggersAgain",
+    "burstCrossesTheLimitOnce",
+    "lightDispatchesDoNotCount",
+    "spreadOutFreezesNeverTrigger"
+  ],
+  "org.telegram.messenger.banana.BananaThemePolicyTest": [
+    "dayNightSwitchesStayWithinTheFourPalettes",
+    "freshAndUnsupportedThemesUseBrandedDefaults",
+    "migratesRetiredGlassPalettesWithoutLosingDayOrNight",
+    "permitsOnlyTheFourIosPalettes"
+  ],
+  "org.telegram.messenger.banana.BoundedTextResponseTest": [
+    "checksLifetimePerChunkNotPerCharacter",
+    "exactLimitAllowedAndOverflowRejected",
+    "jobOrAccountCancellationPreventsFurtherReadsAndResult"
+  ],
+  "org.telegram.messenger.banana.ChatFeaturesTest": [
+    "anonymousStickerLosesItsSetButKeepsTheRest",
+    "approximateLastSeenKeepsTheLatestActivityForThreeDays",
+    "localBadgesMapToTheIosEmoji",
+    "messageJsonUsesBotApiNames"
+  ],
+  "org.telegram.messenger.banana.CrashReportFormatterTest": [
+    "cyclicCausesTerminate",
+    "excludesMessagesAndPathsButKeepsActionableFrames"
+  ],
+  "org.telegram.messenger.banana.ExternalVideoUrlTest": [
+    "recognizesTikTokDomainsOnly",
+    "recognizesYouTubeShortsPathOnly"
+  ],
+  "org.telegram.messenger.banana.GhostPolicyTest": [
+    "allVoiceAndVideoCaptureAndUploadKindsAreCovered",
+    "cancellationAlwaysReachesServerForEveryPrivacyCombination",
+    "defaultOptionsDoNotChangeTelegramBehavior",
+    "hidingTypingDoesNotCancelCallsOrBotControlMessages",
+    "offlineResetRequiresAnOnlineUpdateAndBothOptIns",
+    "onlyAutomaticSchedulesAreRearmedAfterUpload",
+    "seenEmojiAnimationsAreReadReceiptsEvenWithoutHideTyping",
+    "silentSendingRespectsModeAndGhostState",
+    "storyPromptRequiresAnOptInAndAnotherPeersUnprotectedStory"
+  ],
+  "org.telegram.messenger.banana.IsolatedMatchTest": [
+    "finishedSearchesReportTheirResult",
+    "quarantineIsPerExpressionAndFlags",
+    "runawayAndBrokenExpressionsAreQuarantined",
+    "transientWorkerFailuresDoNotDisableARule"
+  ],
+  "org.telegram.messenger.banana.MediaConversionPolicyTest": [
+    "rejectsInvalidGeometryAndOversizedVoiceWithoutSilentlyTruncatingMusic",
+    "roundVideosRespectTrimAndNeverExceedOneMinute",
+    "untrustedInputCannotUsePlaylistsOrNetworkProtocols",
+    "videoUsesH264SquareAndLocaleIndependentTrim",
+    "voiceToMusicRequiresNoLossyReencoding",
+    "voiceUsesAnActualMonoOpusEncoderAndPathsStaySingleArguments"
+  ],
+  "org.telegram.messenger.banana.OutgoingTextRulesTest": [
+    "antiCapsKeepsLinksAndMentionsAsTyped",
+    "antiCapsLeavesNormalTextAcronymsAndCommandsAlone",
+    "antiCapsTurnsShoutingIntoSentences",
+    "emojiAndSurrogatesSurvive",
+    "entityInsideAReplacedWordFollowsItsNewBounds",
+    "formattingMovesWithTheTextAndComposerEntitiesStayUntouched",
+    "linksMentionsCommandsAndCodeAreNeverChanged",
+    "longestRuleWinsAtTheSamePosition",
+    "nothingChangesWhenRulesAreOffOrEntitiesAreBroken",
+    "replacementMatchesWholeWordsAndKeepsTheirCase",
+    "rulesParseOnePerLineAndSkipBrokenLines"
+  ],
+  "org.telegram.messenger.banana.PowerSavingSnapshotTest": [
+    "changesOutsideTheMaskSurviveAndNoSnapshotChangesNothing",
+    "effectsPackIntoBits",
+    "globalSavingSuppressesButDoesNotChangeConfiguredEffects",
+    "roundTripRestoresTheMaskedFlags"
+  ],
+  "org.telegram.messenger.banana.ProxyRoutePolicyTest": [
+    "consecutiveWindowsReachEveryCandidate",
+    "deadPoolsAreRetriedLessAndLessOften",
+    "dropsCountOnlyInsideTheSpan",
+    "offsetWrapsAndSurvivesAnEmptyPool",
+    "oldDropsSlideOut",
+    "resetForgetsDrops",
+    "troubleForgetsEverythingWithoutNetwork",
+    "troubleIsDueAfterConnectingTooLong",
+    "troubleIsDueWhenTheConnectionKeepsFallingOff",
+    "windowWrapsAroundThePool"
+  ],
+  "org.telegram.messenger.banana.RefreshRatePolicyTest": [
+    "handlesMovingToSlowerOrUnavailableDisplay",
+    "preservesSystemAndRequestsActualMaximum"
+  ],
+  "org.telegram.messenger.banana.RegexProtocolTest": [
+    "binderPayloadHasCombinedNotJustPerItemLimit",
+    "nullAndOversizedRulesAreRejectedBeforeBinding"
+  ],
+  "org.telegram.messenger.banana.RegistrationDateEstimateTest": [
+    "anchorNodesGiveTheirOwnPoint",
+    "everyEstimateIsAnOrderedRangeInsideTelegramsLifetime",
+    "largerIdsAreNeverOlder",
+    "serviceAccountsAndInvalidIdsHaveNoEstimate",
+    "tableIsConsistent",
+    "textShowsMonthOrYearInUtc"
+  ],
+  "org.telegram.messenger.banana.RemoteFilterSourceTest": [
+    "bytesAndDecompressedOutputAreBoundedAndUtf8IsStrict",
+    "documentedDeepLinksAndPublicRawSourcesUseHttps",
+    "everyRedirectIsCheckedAndRelativePathsPreserveEscaping",
+    "hostLookalikesCredentialsPortsAndNonHttpsAreRejected",
+    "unknownLengthGzipHeadersCannotBypassTheWireLimit"
+  ],
+  "org.telegram.messenger.banana.SavedAttachmentsTest": [
+    "availableBytesTracksTheRemainingBudget",
+    "failingCopyClosesSourceAndPreservesExistingAttachments",
+    "openedSourceSurvivesTelegramCacheUnlinkAndCopyCommitsAtomically",
+    "pruningCannotFollowASymlinkOutsideTheArchive",
+    "quotaIsCheckedAgainstActualBytesAndPruningKeepsReferencedFiles",
+    "truncatedOrOversizedStreamsLeaveNoPartialArchiveFile"
+  ],
+  "org.telegram.messenger.banana.SecurityPoliciesTest": [
+    "duressRules",
+    "duressVerifierRoundTripsAndRejectsTampering",
+    "fakeSupportNamesAreFlaggedUnlessVerified",
+    "loginCodesAreFoundInTelegramsMessage",
+    "spacedOutCodesAreStillCaught",
+    "threeShakesInFiveSecondsLock",
+    "websitesAreToldApartFromTelegramLinks"
+  ],
+  "org.telegram.messenger.banana.SelectionFilterTest": [
+    "aDraftSnapshotsMutableSelectionText",
+    "quotingExpansionIsIncludedInTheExpressionBudget",
+    "selectedRegexSyntaxAndQuoteTerminatorsStayLiteral"
+  ],
+  "org.telegram.messenger.banana.SessionBackupCodecTest": [
+    "accountPreferencesNeverCarryDeviceState",
+    "eachEncryptionHasUniqueNonceAndAuthenticatedHeader",
+    "passwordBackupAuthenticatesCiphertextAndMetadata",
+    "rejectsTruncatedNativeSnapshotAndTrailingPayload",
+    "rejectsWeakPasswordAndOversizedBackup",
+    "roundTripsTypedPreferencesAndNeverRestoresSourceSlot"
+  ],
+  "org.telegram.messenger.banana.TrackingLinksTest": [
+    "cleaningIsIdempotentAndPlainTextKeepsOriginalEntities",
+    "codeAndPreformattedBlocksAreUntouched",
+    "customEmojiAndMentionMetadataSurviveDeletionBeforeThem",
+    "emojiAndFormattingInsideRetainedQueryKeepUtf16Offsets",
+    "entitiesCoveringOnlyRemovedTextDisappear",
+    "hiddenLinkLabelIsUntouchedEvenWhenItLooksLikeUrl",
+    "invalidOrUnknownEntitiesLeaveOriginalMessageUntouched",
+    "iosUrlCompatibilityCases",
+    "multipleUrlsAndOutsidePunctuationSurvive",
+    "preservesRawQueryEncodingAndEmptySeparatorsWhenNoTracking",
+    "signaturesAndMalformedEncodingProtectWholeUrl"
+  ],
+  "org.telegram.messenger.banana.TranslationPolicyTest": [
+    "bodiesAreValidJsonForAnyText",
+    "chosenServiceFirstThenTheOthersWithFallback",
+    "deeplHostAndLanguageCodes",
+    "draftTranslationNeedsTextAndAPlainChat",
+    "yandexChunksStayUnderTheLimitAndAreNeverEmpty"
+  ],
+  "org.telegram.messenger.banana.VideoDownloadPolicyTest": [
+    "acceptsOnlyPublicHttpsServiceUrls",
+    "cleanupDoesNotFollowLinksOutsideTheJobDirectory",
+    "doesNotPromotePartialOrAmbiguousOutput",
+    "normalTemporaryFilesAreCountedAndCanBeRemovedTwice",
+    "oversizedTemporaryFilesExhaustTheBudgetBeforePromotion",
+    "rejectsOversizedFinalVideo",
+    "staleJobDirectoriesAreSweptButTheActiveJobAndOtherFilesStay"
+  ],
+  "org.telegram.messenger.banana.VoiceResamplerTest": [
+    "handlesUpsamplingAndClipsPcm",
+    "preservesStreamingStateAcrossDecoderChunks",
+    "rejectsUnsupportedDecoderRate"
+  ],
+  "org.telegram.messenger.broadcast.BroadcastControllerTest": [
+    "listenerAbandonDoesNotInflateTheEstimate",
+    "listenerAbandonsSlowVideoParts",
+    "listenerAfterAnAbandonStaysBelowTheCeiling",
+    "listenerAnnouncesPlaysAhead",
+    "listenerBufferCountsThePlayingSegment",
+    "listenerKeepsFetchingWhenAWaitedTileGoes",
+    "listenerNeverChangesSpeed",
+    "listenerNotReadyBurstRecovers",
+    "listenerPartsLongerThanASecondStillPlayBackToBack",
+    "listenerRaisedCeilingRefetchesTheBuffer",
+    "listenerResyncKeepsPlaying",
+    "listenerResyncWithAGapKeepsFetching",
+    "listenerSegmentsCarryTheWatchedTile",
+    "listenerSilentPartsDoNotStallWhileBuffered",
+    "listenerSmallVideoPartsKeepTheirCeiling",
+    "listenerSpeechAfterSilencePlaysWithoutStalls",
+    "listenerStartsWithinASecondAndPlaysBackToBack",
+    "listenerVideoNotReadyAnswersMeasureTheRoundTrip",
+    "listenerVideoStepsDownOnASlowLink",
+    "liveSyncPositionFollowsHls",
+    "neverRequestsThumbnails",
+    "notReadyBurstRecovers",
+    "publisherPauseDoesNotKeepTheStreamFast",
+    "rejoinResumesAfterRejoined",
+    "restartedStreamTimelinePlaysAgain",
+    "resyncKeepsPlayingForward",
+    "slowLinkStepsDownToMedium",
+    "stallLatencyIsCaughtUpBySpeed",
+    "startsAboutTwoSecondsInAndPlaysWithoutStalls",
+    "unwatchedVideoFetchesTheFloorAndGetsTheCeilingBack"
+  ],
+  "org.telegram.messenger.voip.VoipAudioDeviceTypesTest": [
+    "aMediaBluetoothRouteIsNotACallHeadset",
+    "hearingAidsAndLeAudioUseTheirSupportedPlatformVersions"
+  ],
+  "org.telegram.tgnet.ChatFullUpgradeTest": [
+    "channels",
+    "chats",
+    "emojiReactions",
+    "translationsDisabled"
+  ],
+  "org.telegram.tgnet.ChatUpgradeTest": [
+    "channels",
+    "chats",
+    "forbiddenChannels",
+    "kicked"
+  ],
+  "org.telegram.tgnet.InputPeerUpgradeTest": [
+    "channel",
+    "channelFromMessage",
+    "chat",
+    "user",
+    "userFromMessage"
+  ],
+  "org.telegram.tgnet.MessageSerializationTest": [
+    "currentLayerFlagsSurviveCaching",
+    "optionalTailFieldsSurviveCachingTogether",
+    "plainMessageHasNoOptionalTail",
+    "richMessageIsWrittenBeforeLocalMetadata"
+  ],
+  "org.telegram.tgnet.PeerUpgradeTest": [
+    "actualIds",
+    "channel",
+    "chat",
+    "user"
+  ],
+  "org.telegram.tgnet.ServiceMessageConstructorsTest": [
+    "aRealUpdatesConstructorIsLeftAlone",
+    "rpcResultIsNotAnUpdatesConstructor"
+  ],
+  "org.telegram.tgnet.TypeUpgradeTest": [
+    "botAllowed",
+    "chatTheme",
+    "emptyBotInfo",
+    "externalIds",
+    "folder",
+    "giftMonths",
+    "premiumGifts",
+    "starGiftAttributes",
+    "upgrade",
+    "vectorOfInts"
+  ],
+  "org.telegram.tgnet.UserFullUpgradeTest": [
+    "bitsWithoutParams",
+    "oldIds"
+  ],
+  "org.telegram.tgnet.UserUpgradeTest": [
+    "empty",
+    "external",
+    "sharedBits",
+    "username",
+    "users"
+  ],
+  "org.telegram.ui.Components.blur3.drawable.GlassRimTest": [
+    "aRingThatFollowsTheLightIsAHighlightToo",
+    "highlightsOffDropsTheCrescentsButKeepsAnEvenOutline",
+    "outlineModeAddsAnEvenStrokeInside"
+  ],
+  "org.telegram.utils.gallery.GalleryChangeSchedulerTest": [
+    "burstJoinsThePlannedUpdate",
+    "cancelForgetsThePlan",
+    "changeAfterAQuietPeriodRunsSoonAgain",
+    "firstChangeRunsSoon",
+    "fullScansWaitForTheBurstToEnd",
+    "streamGetsOneUpdatePerInterval"
+  ],
+  "org.telegram.utils.gallery.GalleryDiffTest": [
+    "changedContentIsChange",
+    "emptyAndIdentity",
+    "insertAtTopIsOneOperation",
+    "movedRowIsRemoveAndInsert",
+    "randomLists"
+  ],
+  "org.telegram.utils.gallery.GalleryUpdaterTest": [
+    "albumsMatchTheOldScan",
+    "databaseChangeForcesFullScan",
+    "failedQueryKeepsSnapshot",
+    "incrementalEqualsFull",
+    "manyUnknownRowsTakeAFullScan",
+    "noPermissionIsEmpty",
+    "nothingChangedPublishesNothing",
+    "unchangedRowsKeepTheirObjects",
+    "withoutGenerationsEveryUpdateIsFull"
+  ],
+  "org.telegram.utils.grid.GridGeometryTest": [
+    "rectsAndContent",
+    "slotsFollowTheAdapter"
+  ],
+  "org.telegram.utils.grid.GridSpacingTest": [
+    "reportsChanges",
+    "spanSpaceIsDivisible"
+  ],
+  "org.telegram.utils.grid.GridZoomModelTest": [
+    "changeAfterTheFocusMovesNothing[square 2..8]",
+    "changeAfterTheFocusMovesNothing[tall 2..6,9]",
+    "changeBeforeTheFocusKeepsItsCell[square 2..8]",
+    "changeBeforeTheFocusKeepsItsCell[tall 2..6,9]",
+    "fixedTopStays[square 2..8]",
+    "fixedTopStays[tall 2..6,9]",
+    "focusRowStaysAndEndIsKept[square 2..8]",
+    "focusRowStaysAndEndIsKept[tall 2..6,9]",
+    "gridsMoveContinuously[square 2..8]",
+    "gridsMoveContinuously[tall 2..6,9]",
+    "itemsBetweenCoversTheViewport[square 2..8]",
+    "itemsBetweenCoversTheViewport[tall 2..6,9]",
+    "pairsAreNeighboursInTheSequence[square 2..8]",
+    "pairsAreNeighboursInTheSequence[tall 2..6,9]",
+    "removedAboveAtTheTopLeavesNoSpace[square 2..8]",
+    "removedAboveAtTheTopLeavesNoSpace[tall 2..6,9]",
+    "shortListStaysInPlace[square 2..8]",
+    "shortListStaysInPlace[tall 2..6,9]",
+    "shorterListLeavesNoSpaceAtTheEnd[square 2..8]",
+    "shorterListLeavesNoSpaceAtTheEnd[tall 2..6,9]",
+    "solidOnlyUnderTheLargeGrid[square 2..8]",
+    "solidOnlyUnderTheLargeGrid[tall 2..6,9]",
+    "wholeCountsAreTheLayout[square 2..8]",
+    "wholeCountsAreTheLayout[tall 2..6,9]"
+  ],
+  "org.telegram.utils.recorder.round.RoundVideoDisplayLogTest": [
+    "dragIsThinnedToTheLimit",
+    "eventLandsJustBeforeItsFrame",
+    "newSegmentDropsUnstoredEvents",
+    "oneCameraInAPackedFrameKeepsItsMap",
+    "packingStacksTheSlots",
+    "plainRecordingHasNoMetadata",
+    "repeatedStateIsDropped",
+    "trimFoldsTheStateAtItsStart"
+  ],
+  "org.telegram.utils.roundvideo.Mp4TimescaleTest": [
+    "missingOrTruncated",
+    "moovAtTheEnd",
+    "trackDuration",
+    "version1Header",
+    "videoTrackAfterAudio"
+  ],
+  "org.telegram.utils.roundvideo.RoundVideoInsetTest": [
+    "circle",
+    "heart",
+    "hexagon",
+    "squircle"
+  ],
+  "org.telegram.utils.roundvideo.RoundVideoTimelineTest": [
+    "absentOrEmptyOrTooLargeIsPlainRound",
+    "brokenEventsAreSkipped",
+    "dualTrackPipAndSwap",
+    "eventsAreSortedAndLaterOneWinsAtSamePts",
+    "interruptedTransitionStartsWhereItIs",
+    "pipMoveIsInPixelsOfTheTrackShownOverTheMessage",
+    "ptsUsesTimebase",
+    "shapesFitTheCircle",
+    "specificationExample",
+    "swapMovesBothAlongArcs",
+    "trackScaleFollowsTheLargestPackedTrack",
+    "trackScaleIsOneWithoutTrackMap"
+  ]
+}

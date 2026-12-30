@@ -14,6 +14,7 @@ REQUIRED_STEPS = {
     "Android compilation and policy tests": {
         "Check private credential loader", "Verify configured API credentials",
         "Compile and test Android application code", "Compile the minified standalone build (R8)",
+        "Verify actual JVM migration tests", "Upload Android JVM evidence",
     },
     **{f"Android {api} APK and UI checks": {"Build development APK and instrumentation",
         "Check a fresh emulator without signing in", "Verify exact-source offline UI evidence"}

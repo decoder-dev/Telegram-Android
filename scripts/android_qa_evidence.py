@@ -13,6 +13,10 @@ VARIANTS = {f"{lang}:{i}" for lang in ("en", "ru") for i in range(4)}
 REQUIRED_NEW_TESTS = {
     "extrasCellsRespectLargeSystemFontWithoutClipping",
     "staleAccountCannotExportSessionOrDeliverTranslation",
+    "officialDatabase186MigratesTo188WithoutLosingMessagesOrAccounts",
+    "officialMessageStylePickerPersistsAndIsAccessibleInEveryPalette",
+    "officialProtectedSecurityCodeScreenRetainsFlagSecureUntilExit",
+    "officialAgentSettingsAndRecentModelsStayScopedWithoutProviderRequests",
 }
 SUFFIXES = ("", "-before", "-bottom", "-history", "-story-prompt",
             "-duress-passcode-state", "-message-menu-editor", "-values-top", "-values-bottom",
@@ -24,7 +28,10 @@ REQUIRED = ({lang+"-"+theme+suffix+".png" for lang in ("en","ru") for theme in T
              for suffix in SUFFIXES + tuple(f"-section-{i}-{pos}" for i in range(9) for pos in ("top","bottom"))}
             | {"local-photo-0.png","local-photo-1.png","attachment-caption-above.png","attachment-crop-editor.png",
                "automatic-proxy-hidden-list.png","en-bookmarks.png","ru-bookmarks.png"}
-            | {f"live-palette-{theme}.png" for theme in THEMES})
+            | {f"live-palette-{theme}.png" for theme in THEMES}
+            | {f"official135-{lang}-{theme}-style-{style}.png" for lang in ("en","ru") for theme in THEMES for style in ("plain","bubbles")})
+VARIANT_TESTS = {"settingsRenderAndToggleIndependentlyForEachAccount",
+                 "officialMessageStylePickerPersistsAndIsAccessibleInEveryPalette"}
 
 
 def sha256(path):
@@ -90,23 +97,30 @@ def verify(root, commit, api, *, require_clean=True):
     log=read("instrumentation.log")
     if require_clean and ("[retry:" in log or (root/"instrumentation-attempt1.log").exists()):
         issues.append("smoke suite required a retry; release requires clean rerun or independent diagnosis")
-    if "FAILURES!!!" in log or "Process crashed" in log or "Instrumentation timed out" in log:
+    if any(marker in log for marker in ("FAILURES!!!", "Process crashed", "Instrumentation timed out",
+                                        "INSTRUMENTATION_FAILED", "INSTRUMENTATION_ABORTED",
+                                        "INSTRUMENTATION_STATUS_CODE: -2", "INSTRUMENTATION_STATUS_CODE: -3",
+                                        "INSTRUMENTATION_STATUS_CODE: -4", "AssumptionViolatedException")):
         issues.append("instrumentation reported failure")
     actual_test_names = set(re.findall(r"^INSTRUMENTATION_STATUS: test=(\w+)\s*$", log, flags=re.M))
     if REQUIRED_NEW_TESTS - actual_test_names:
         issues.append("new required runtime regressions not observed: "+", ".join(sorted(REQUIRED_NEW_TESTS-actual_test_names)))
     if api<35:
         totals=re.findall(r"OK \((\d+) tests?\)",log)
-        if len(totals)!=1 or int(totals[0])<103:
+        if len(totals)!=1 or int(totals[0])<107:
             issues.append("incomplete instrumentation suite")
     else:
         chunks=re.split(r"^--- (settings [a-z]+:\d+|remaining tests) ---\s*$",log,flags=re.M)
         observed=[]
         for name,part in zip(chunks[1::2],chunks[2::2]):
             totals=re.findall(r"OK \((\d+) tests?\)",part)
-            required=102 if name=="remaining tests" else 1
+            required=105 if name=="remaining tests" else 2
             if len(totals)!=1 or int(totals[0])<required:
                 issues.append(f"incomplete instrumentation result: {name}")
+            if name.startswith("settings "):
+                seen = set(re.findall(r"^INSTRUMENTATION_STATUS: test=(\w+)\s*$", part, flags=re.M))
+                if VARIANT_TESTS-seen:
+                    issues.append(f"missing actual variant settings/style tests: {name}")
             observed.append(name)
         expected={"settings "+variant for variant in VARIANTS}|{"remaining tests"}
         if len(observed)!=len(expected) or set(observed)!=expected:

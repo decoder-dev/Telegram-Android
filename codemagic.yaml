@@ -34,6 +34,7 @@ workflows:
         script: |
           set -eo pipefail
           python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.workers.max=3 :TMessagesProj:testDebugUnitTest 2>&1 | tee build/qa/tests.log
+          python3 scripts/android_jvm_evidence.py TMessagesProj/build/test-results/testDebugUnitTest --output build/qa/jvm --commit "$(git rev-parse HEAD)"
         test_report: TMessagesProj/build/test-results/testDebugUnitTest/*.xml
       - name: Assemble debug and instrumentation APKs
         script: |
