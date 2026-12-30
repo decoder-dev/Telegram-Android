@@ -380,10 +380,10 @@ public class Official135FeatureTest {
                             assertTrue("Style picker must be actionable with accessibility",node.isClickable());
                             assertEquals("android.widget.Button",String.valueOf(node.getClassName()));
                             String text=String.valueOf(node.getText());
-                            String selected=LocaleController.getString(style==SharedConfig.MESSAGE_STYLE_PLAIN
+                            String selectedLabel=LocaleController.getString(style==SharedConfig.MESSAGE_STYLE_PLAIN
                                     ? R.string.MessageStylePlain:R.string.MessageStyleBubbles);
-                            assertFalse(selected.startsWith("LOC_ERR"));
-                            assertTrue("Accessibility label must say the selected style",text.contains(selected));
+                            assertFalse(selectedLabel.startsWith("LOC_ERR"));
+                            assertTrue("Accessibility label must say the selected style",text.contains(selectedLabel));
                         } finally {node.recycle();}
                     });
                     phase(i,step+" accessibility verified; screenshot begin");
