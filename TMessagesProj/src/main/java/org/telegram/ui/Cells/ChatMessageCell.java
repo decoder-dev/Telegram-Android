@@ -16536,6 +16536,15 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
         }
         currentBackgroundDrawable.drawCached(canvas, cache, customPaint);
+        // TYPE_MEDIA is also used for tail-less joined text bubbles and grouped
+        // file/audio cards. Do not mistake a document card for image content:
+        // preserve its native grouping/path but give it the same glass edge.
+        if (customPaint == null && !isCompactMode() && currentMessageObject != null
+                && org.telegram.messenger.banana.BananaGlassStyle.isContentCard(
+                        mediaBackground, documentAttachType == DOCUMENT_ATTACH_TYPE_DOCUMENT,
+                        currentMessageObject.isMusic(), currentMessageObject.isVoice())) {
+            currentBackgroundDrawable.drawGlassContentCardRim(canvas, cache, currentAccount);
+        }
     }
 
     public void setDelegate(ChatMessageCellDelegate chatMessageCellDelegate) {

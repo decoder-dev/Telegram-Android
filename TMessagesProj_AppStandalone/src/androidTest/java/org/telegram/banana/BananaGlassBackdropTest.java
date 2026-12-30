@@ -264,6 +264,49 @@ public class BananaGlassBackdropTest {
         });
     }
 
+    @Test
+    public void joinedDocumentMediaShapeHasGlassRimOnlyWhenEnabled() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            prepare();
+            SharedPreferences prefs = MessagesController.getMainSettings(0);
+            Map<String, ?> old = prefs.getAll();
+            Bitmap bitmap = Bitmap.createBitmap(240, 160, Bitmap.Config.ARGB_8888);
+            MessageDrawable card = new MessageDrawable(MessageDrawable.TYPE_MEDIA, false, false);
+            card.overrideColor = Color.WHITE;
+            card.setBounds(7, 11, 208, 114);
+            card.setTop(0, 600, 800, true, true);
+            try {
+                BananaConfig.setGlassBubbleRimTop(0, 95);
+                BananaConfig.setGlassBubbleRimSides(0, 20);
+                BananaConfig.setGlassBubbleRimBottom(0, 55);
+                BananaConfig.set(0, BananaConfig.Option.GLASS_BUBBLES, false);
+                card.drawGlassContentCardRim(new Canvas(bitmap), null, 0);
+                assertEquals(0, paintedPixels(bitmap));
+                BananaConfig.set(0, BananaConfig.Option.GLASS_BUBBLES, true);
+                card.drawGlassContentCardRim(new Canvas(bitmap), null, 0);
+                int pixels = paintedPixels(bitmap);
+                assertTrue("Document card gets actual native rim pixels", pixels > 0);
+                assertTrue("The border must not fill the card or obscure its content", pixels < bitmap.getWidth() * bitmap.getHeight() / 4);
+            } finally {
+                bitmap.recycle();
+                restoreBoolean(prefs, old, BananaConfig.Option.GLASS_BUBBLES.key);
+                restoreInt(prefs, old, "bananaGlassBubbleRimTop");
+                restoreInt(prefs, old, "bananaGlassBubbleRimSides");
+                restoreInt(prefs, old, "bananaGlassBubbleRimBottom");
+            }
+        });
+    }
+
+    private static int paintedPixels(Bitmap bitmap) {
+        int count = 0;
+        for (int y = 0; y < bitmap.getHeight(); y++) {
+            for (int x = 0; x < bitmap.getWidth(); x++) {
+                if (Color.alpha(bitmap.getPixel(x, y)) != 0) count++;
+            }
+        }
+        return count;
+    }
+
     private static Context prepare() {
         ApplicationLoader.postInitApplication();
         assertFalse("Use a fresh emulator without a signed-in account", UserConfig.getInstance(0).isClientActivated());

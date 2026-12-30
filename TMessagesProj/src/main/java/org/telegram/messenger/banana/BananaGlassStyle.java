@@ -11,6 +11,12 @@ public final class BananaGlassStyle {
         return (color & 0x00ffffff) | (alpha << 24);
     }
 
+    /** Text and attachment controls are content surfaces, unlike photo/video backgrounds. */
+    public static boolean isContentCard(boolean mediaBackground, boolean document,
+                                        boolean music, boolean voice) {
+        return !mediaBackground || document || music || voice;
+    }
+
     public static int highlightColor(int strength) {
         return (percent(strength) * 180 / 100 << 24) | 0x00ffffff;
     }

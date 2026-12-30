@@ -11,10 +11,10 @@ public final class BananaThemes {
     public static final String CLASSIC_WHITE = "Classic White";
     public static final String CLASSIC_BLACK = "Classic Black";
 
-    /** Chat-header panels: Glassgram's rounder capsule, otherwise the stock 18dp. */
-    public static final int GLASS_PANEL_RADIUS_DP = 26;
+    /** Context accessories: a quieter surface beneath the primary header, otherwise stock. */
+    public static final int GLASS_PANEL_RADIUS_DP = 20;
     /** Composer island and dialog cards. */
-    public static final int GLASS_ISLAND_RADIUS_DP = 26;
+    public static final int GLASS_ISLAND_RADIUS_DP = 24;
     /** Send button capsule, wider than it is tall, as on iOS. */
     public static final float GLASS_SEND_CAPSULE_DP = 46f;
 
@@ -191,6 +191,19 @@ public final class BananaThemes {
                 Theme.key_checkboxDisabled, Theme.key_checkboxSquareDisabled, Theme.key_dialogCheckboxSquareDisabled);
         putAll(colors, raised,
                 Theme.key_chat_botKeyboardButtonBackground, Theme.key_chat_recordedVoiceBackground);
+        // A file is a message, not a separately coloured card. Keep document titles,
+        // sizes/progress and controls on the same semantic palette as adjacent messages.
+        put(colors, Theme.key_chat_inFileNameText, foreground);
+        put(colors, Theme.key_chat_outFileNameText, p.outgoingText);
+        putAll(colors, secondary, Theme.key_chat_inFileInfoText, Theme.key_chat_inFileInfoSelectedText);
+        put(colors, Theme.key_chat_outFileInfoText, outgoingSecondary);
+        put(colors, Theme.key_chat_outFileInfoSelectedText, dark ? foreground : outgoingSecondary);
+        putAll(colors, accent, Theme.key_chat_inFileProgress, Theme.key_chat_inFileProgressSelected);
+        putAll(colors, outgoingAccent, Theme.key_chat_outFileProgress, Theme.key_chat_outFileProgressSelected);
+        putAll(colors, surface, Theme.key_chat_inFileBackground);
+        put(colors, Theme.key_chat_inFileBackgroundSelected, highlighted);
+        put(colors, Theme.key_chat_outFileBackground, p.outgoingGradient);
+        put(colors, Theme.key_chat_outFileBackgroundSelected, highlighted);
         putAll(colors, outgoingSecondary,
                 Theme.key_chat_outTimeText, Theme.key_chat_outTimeSelectedText, Theme.key_chat_outViews,
                 Theme.key_chat_outViewsSelected, Theme.key_chat_outAudioPerformerText, Theme.key_chat_outAudioPerformerSelectedText,

@@ -67,6 +67,7 @@
   ],
   "org.telegram.messenger.banana.BananaGlassStyleTest": [
     "edgeStrengthIsIndependentFromTintAndOtherEdges",
+    "joinedTextAndAttachmentCardsUseContentSurfaceNotImageSurface",
     "tintPreservesRgbAndOriginalTransparency"
   ],
   "org.telegram.messenger.banana.BananaLocalPinsTest": [

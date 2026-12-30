@@ -20,4 +20,11 @@ public class BananaGlassStyleTest {
         assertEquals(BananaGlassStyle.fillColor(0xff123456, 0), BananaGlassStyle.fillColor(0xff123456, -1));
         assertEquals(BananaGlassStyle.fillColor(0xff123456, 100), BananaGlassStyle.fillColor(0xff123456, 101));
     }
+    @Test public void joinedTextAndAttachmentCardsUseContentSurfaceNotImageSurface() {
+        assertTrue(BananaGlassStyle.isContentCard(false, false, false, false));
+        assertTrue(BananaGlassStyle.isContentCard(true, true, false, false));
+        assertTrue(BananaGlassStyle.isContentCard(true, false, true, false));
+        assertTrue(BananaGlassStyle.isContentCard(true, false, false, true));
+        assertFalse(BananaGlassStyle.isContentCard(true, false, false, false));
+    }
 }

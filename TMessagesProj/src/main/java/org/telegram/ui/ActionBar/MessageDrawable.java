@@ -605,9 +605,23 @@ public class MessageDrawable extends Drawable {
         }
         drawInternal(canvas, paintToUse);
         if (paintToUse != null || currentType != TYPE_TEXT || !BananaThemes.glassChrome()) return;
+        drawGlassRim(canvas, pathDrawCacheParams, org.telegram.messenger.UserConfig.selectedAccount);
+    }
+
+    /**
+     * Tail-less text/attachment cards still use the native media shape for joined corners.
+     * Give those surfaces the same lightweight rim as ordinary bubbles. Actual photo/video
+     * surfaces never call this entrypoint; no new blur, image capture or layout is involved.
+     */
+    public void drawGlassContentCardRim(Canvas canvas, PathDrawParams cache, int account) {
+        if (currentType != TYPE_MEDIA || isCompact() || renderingBackgroundCache
+                || !org.telegram.messenger.banana.BananaHooks.glassBubbles(account)) return;
+        drawGlassRim(canvas, cache, account);
+    }
+
+    private void drawGlassRim(Canvas canvas, PathDrawParams cache, int account) {
         Rect bounds = getBounds();
         if (bounds.isEmpty()) return;
-        int account = org.telegram.messenger.UserConfig.selectedAccount;
         int top = org.telegram.messenger.banana.BananaConfig.glassBubbleRimTop(account);
         int sides = org.telegram.messenger.banana.BananaConfig.glassBubbleRimSides(account);
         int bottom = org.telegram.messenger.banana.BananaConfig.glassBubbleRimBottom(account);
@@ -628,7 +642,7 @@ public class MessageDrawable extends Drawable {
         }
         glassRimPaint.setStrokeWidth(Math.max(1f, AndroidUtilities.dpf2(0.8f)));
         glassRimPaint.setAlpha(alpha);
-        canvas.drawPath(makePath(), glassRimPaint);
+        canvas.drawPath(makePath(cache), glassRimPaint);
     }
 
     private void drawInternal(Canvas canvas, Paint paintToUse) {
