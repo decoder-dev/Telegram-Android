@@ -10,8 +10,10 @@ elapsed=$((now - BANANA_SMOKE_STARTED_EPOCH))
 remaining=$((95 * 60 - elapsed))
 cap=$((68 * 60))
 ((remaining <= cap)) || remaining=$cap
-mkdir -p build/banana-smoke
-printf 'Full suite budget: %ss; setup elapsed: %ss\n' "$remaining" "$elapsed" | tee build/banana-smoke/workflow-budget.log
+# Keep the runner's evidence directory untouched until the Python empty-dir
+# freshness check has passed. The workflow collects this separate log afterward.
+mkdir -p build
+printf 'Full suite budget: %ss; setup elapsed: %ss\n' "$remaining" "$elapsed" | tee build/banana-smoke-workflow-budget.log
 if ((remaining <= 0)); then
   echo 'No smoke budget remaining before required diagnostic upload.' >&2
   exit 1

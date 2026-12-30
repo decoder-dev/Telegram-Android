@@ -144,6 +144,13 @@ jobs:
           script: bash scripts/run-android-smoke-ci.sh --serial emulator-5554 --voice-probe --expected-api ${{ matrix.api }} --expected-page-size 4096
       - name: Verify exact-source offline UI evidence
         run: python3 scripts/android_qa_evidence.py build/banana-smoke --commit "$GITHUB_SHA" --api ${{ matrix.api }}
+      - name: Preserve smoke deadline diagnostics
+        if: always()
+        run: |
+          if test -f build/banana-smoke-workflow-budget.log; then
+            mkdir -p build/banana-smoke
+            cp build/banana-smoke-workflow-budget.log build/banana-smoke/workflow-budget.log
+          fi
       - name: Record emulator host diagnostics
         if: always() && (failure() || steps.offline_ui.outcome != 'success')
         run: |
