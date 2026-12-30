@@ -226,6 +226,9 @@ public final class BananaSessionBackup {
                 }
                 atomicWrite(new File(configDirectory(slot), "tgnet.dat"), snapshot.network);
                 new File(configDirectory(slot), "tgnet.dat.bak").delete();
+                // 13.5's Rust engine stores transient auth keys separately. A
+                // recycled slot must not carry the former owner's temp keys.
+                new AtomicFile(new File(configDirectory(slot), "tgnet_engine.dat")).delete();
                 // Replace only the account's own keys. Slot 0's file also holds the device's passcode,
                 // lock state and push token (SharedConfig); clearing it and writing every key of an
                 // older backup replaced them with the source device's.

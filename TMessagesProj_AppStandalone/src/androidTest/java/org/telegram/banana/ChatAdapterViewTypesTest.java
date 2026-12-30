@@ -26,6 +26,7 @@ import org.telegram.ui.Cells.ChatLoadingCell;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Cells.ChatMessageUnsupportedCell;
 import org.telegram.ui.Cells.ChatUnreadCell;
+import org.telegram.ui.Cells.Messages.ChatItemType;
 import org.telegram.ui.Cells.FilteredMessageCell;
 import org.telegram.ui.Cells.UserInfoCell;
 import org.telegram.ui.Components.RecyclerListView;
@@ -80,11 +81,11 @@ public class ChatAdapterViewTypesTest {
 
                 MessageObject text = message(false);
                 MessageObject unsupported = message(true);
-                assertEquals("Unsupported protocol media must reach its own factory", 10, unsupported.contentType);
+                assertEquals("Unsupported protocol media must reach its own factory", ChatItemType.UNSUPPORTED, unsupported.contentType);
                 chat.messages.add(text);
                 adapter.filteredMessages.add(unsupported);
                 MessageObject unread = message(false);
-                unread.contentType = 2; // The same synthetic separator used by ChatActivity.
+                unread.contentType = ChatItemType.UNREAD; // The same synthetic separator used by ChatActivity.
                 adapter.frozenMessages.add(unread);
                 adapter.messagesStartRow = 0;
                 setInt(adapter, "messagesEndRow", 1);
@@ -103,7 +104,7 @@ public class ChatAdapterViewTypesTest {
                 assertCell(adapter, parent, 0, FilteredMessageCell.class);
 
                 BananaConfig.set(ACCOUNT, BananaConfig.Option.HIDE_BLOCKED_MESSAGES, false);
-                text.contentType = -1000; // AyuGram's one-pixel message placeholder.
+                text.contentType = ChatItemType.HIDDEN; // AyuGram's one-pixel message placeholder.
                 int dummyType = adapter.getItemViewType(0);
                 assertNotEquals("RecyclerView must never recycle a filtered cell as a DummyView", hiddenType, dummyType);
                 RecyclerView.ViewHolder dummy = assertCell(adapter, parent, 0, DummyView.class);

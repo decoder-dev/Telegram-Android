@@ -15,13 +15,14 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tlgen.*;
 
 public class AyuGhostUtils {
     public static void markReadOnServer(int accountId, int messageId, TLGen_InputPeer peer) {
         var connectionsManager = ConnectionsManager.getInstance(accountId);
 
-        TLObject req;
+        TLMethod<?> req;
         if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
             TLMethod_channels_readHistory request = new TLMethod_channels_readHistory();
             request.channel = MessagesController.getInputChannel(peer);

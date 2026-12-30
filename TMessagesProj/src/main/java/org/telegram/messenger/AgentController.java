@@ -3,6 +3,7 @@ package org.telegram.messenger;
 import android.text.TextUtils;
 
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.messenger.banana.AccountScope;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tlgen.*;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 public final class AgentController {
 
     public final int currentAccount;
+    private final AccountScope scope;
 
     public final ArrayList<TLGen_agent_Provider> providers = new ArrayList<>();
     public long providersHash;
@@ -21,11 +23,26 @@ public final class AgentController {
 
     public AgentController(int currentAccount) {
         this.currentAccount = currentAccount;
+        scope = AccountScope.capture(currentAccount);
         restoreSettings();
+    }
+
+    public boolean belongsToCurrentAccount() {
+        return scope.isCurrent();
+    }
+
+    public static void clearStoredAccountState(int account) {
+        android.content.SharedPreferences prefs = MessagesController.getMainSettings(account);
+        android.content.SharedPreferences.Editor editor = prefs.edit().remove("agentSettings");
+        for (String key : prefs.getAll().keySet()) {
+            if (key.startsWith("agentRecentModels_")) editor.remove(key);
+        }
+        editor.apply();
     }
 
     // the last settings, kept: an agent chat opened before they load (the app just started) has its model chips at once
     private void restoreSettings() {
+        if (!scope.isCurrent()) return;
         final String hex = MessagesController.getMainSettings(currentAccount).getString("agentSettings", null);
         if (TextUtils.isEmpty(hex)) return;
         try {
@@ -38,6 +55,7 @@ public final class AgentController {
     }
 
     private void saveSettings() {
+        if (!scope.isCurrent()) return;
         String hex = null;
         if (settings != null) {
             final SerializedData data = new SerializedData(settings.getObjectSize());
@@ -78,11 +96,13 @@ public final class AgentController {
     private int providersRequestId = -1;
     private long providersRequestedTime;
     public void loadProviders() {
+        if (!scope.isCurrent()) return;
         if (providersRequestId >= 0) return;
         if (!providers.isEmpty() && System.currentTimeMillis() - providersRequestedTime < 30 * 60 * 1000) return;
         final TLMethod_agent_getProviders req = new TLMethod_agent_getProviders();
         req.hash = providersHash;
         providersRequestId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+            if (!scope.isCurrent()) return;
             providersRequestId = -1;
             if (res instanceof TLGen_agent_Providers_providers) {
                 providersRequestedTime = System.currentTimeMillis();
@@ -98,8 +118,10 @@ public final class AgentController {
 
     private int settingsRequestId = -1;
     public void loadSettings() {
+        if (!scope.isCurrent()) return;
         if (settingsRequestId >= 0) return;
         settingsRequestId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(new TLMethod_agent_getSettings(), AndroidUtilities::runOnUIThread, (res, err) -> {
+            if (!scope.isCurrent()) return;
             settingsRequestId = -1;
             if (res != null) {
                 settingsLoaded = true;
@@ -114,16 +136,19 @@ public final class AgentController {
     }
 
     public void applySettings(TLGen_agent_Settings settings) {
+        if (!scope.isCurrent()) return;
         this.settings = settings;
         saveSettings();
         notifyUpdate();
     }
 
     public void connect(String provider, String key, Utilities.Callback<TLRPC.TL_error> done) {
+        if (!scope.isCurrent()) return;
         final TLMethod_agent_connect req = new TLMethod_agent_connect();
         req.provider = provider;
         req.key = key;
         ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+            if (!scope.isCurrent()) return;
             if (res != null) {
                 applySettings(res);
             }
@@ -134,9 +159,11 @@ public final class AgentController {
     }
 
     public void disconnect(String provider) {
+        if (!scope.isCurrent()) return;
         final TLMethod_agent_disconnect req = new TLMethod_agent_disconnect();
         req.provider = provider;
         ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+            if (!scope.isCurrent()) return;
             if (res != null) {
                 applySettings(res);
             }
@@ -144,6 +171,7 @@ public final class AgentController {
     }
 
     public void setActiveProvider(String provider) {
+        if (!scope.isCurrent()) return;
         if (settings != null) {
             settings.active_provider = provider;
             notifyUpdate();
@@ -151,6 +179,7 @@ public final class AgentController {
         final TLMethod_agent_setActiveProvider req = new TLMethod_agent_setActiveProvider();
         req.provider = provider;
         ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+            if (!scope.isCurrent()) return;
             if (res != null) {
                 applySettings(res);
             } else {
@@ -170,15 +199,19 @@ public final class AgentController {
     }
 
     public int loadModels(String provider, String query, String offset, int limit, Utilities.Callback2<TLGen_agent_Models, TLRPC.TL_error> done) {
+        if (!scope.isCurrent()) return 0;
         final TLMethod_agent_getModels req = new TLMethod_agent_getModels();
         req.provider = provider;
         req.query = TextUtils.isEmpty(query) ? null : query;
         req.offset = TextUtils.isEmpty(offset) ? null : offset;
         req.limit = limit;
-        return ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, done);
+        return ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+            if (scope.isCurrent() && done != null) done.run(res, err);
+        });
     }
 
     public void setModel(TLGen_agent_Model model, Utilities.Callback<TLRPC.TL_error> done) {
+        if (!scope.isCurrent()) return;
         if (settings != null) {
             settings.model = model.id;
             settings.model_name = model.name;
@@ -188,6 +221,7 @@ public final class AgentController {
         final TLMethod_agent_setModel req = new TLMethod_agent_setModel();
         req.model = model.id;
         ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+            if (!scope.isCurrent()) return;
             if (res != null) {
                 applySettings(res);
             } else {
@@ -200,6 +234,7 @@ public final class AgentController {
     }
 
     public void setEffort(String effort, Utilities.Callback<TLRPC.TL_error> done) {
+        if (!scope.isCurrent()) return;
         if (settings != null) {
             settings.effort = effort;
             notifyUpdate();
@@ -207,6 +242,7 @@ public final class AgentController {
         final TLMethod_agent_setEffort req = new TLMethod_agent_setEffort();
         req.effort = effort;
         ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+            if (!scope.isCurrent()) return;
             if (res != null) {
                 applySettings(res);
             } else {
@@ -224,7 +260,7 @@ public final class AgentController {
 
     public ArrayList<TLGen_agent_Model> getRecentModels(String provider) {
         final ArrayList<TLGen_agent_Model> result = new ArrayList<>();
-        if (TextUtils.isEmpty(provider)) return result;
+        if (!scope.isCurrent() || TextUtils.isEmpty(provider)) return result;
         final String hex = MessagesController.getMainSettings(currentAccount).getString("agentRecentModels_" + provider, null);
         if (TextUtils.isEmpty(hex)) return result;
         try {
@@ -244,6 +280,7 @@ public final class AgentController {
     }
 
     public void addRecentModel(String provider, TLGen_agent_Model model) {
+        if (!scope.isCurrent()) return;
         if (TextUtils.isEmpty(provider) || model == null || TextUtils.isEmpty(model.id)) return;
         final ArrayList<TLGen_agent_Model> recent = getRecentModels(provider);
         for (int i = recent.size() - 1; i >= 0; --i) {
@@ -270,6 +307,7 @@ public final class AgentController {
     }
 
     public void notifyUpdate() {
+        if (!scope.isCurrent()) return;
         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.agentSettingsUpdated);
     }
 }

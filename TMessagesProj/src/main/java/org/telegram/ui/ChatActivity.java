@@ -403,7 +403,7 @@ public class ChatActivity extends BaseFragment implements
     private final static boolean PULL_DOWN_BACK_FRAGMENT = false;
     private final static boolean DISABLE_PROGRESS_VIEW = true;
     private final static int SKELETON_DISAPPEAR_MS = 200;
-    // -1000 is reserved for Telegram's DummyView message rows.
+    // The hidden enum maps to DummyView; the filtered-row tag stays separate.
     private static final int BANANA_FILTERS_MENU = 18001, BANANA_FILTERED_ROW = -1001;
     private final Runnable bananaFiltersChanged = this::refreshBananaFilters;
     private void refreshBananaFilters() {
@@ -428,7 +428,7 @@ public class ChatActivity extends BaseFragment implements
         if (org.telegram.messenger.banana.BananaHooks.shouldHideBlockedSender(currentAccount, message.getFromChatId())) {
             return true;
         }
-        return message.contentType == 0 && org.telegram.messenger.banana.MessageFilters.verdict(currentAccount, message,
+        return message.contentType == ChatItemType.MESSAGE && org.telegram.messenger.banana.MessageFilters.verdict(currentAccount, message,
                 getValidGroupedMessage(message)) == org.telegram.messenger.banana.MessageFilters.Verdict.HIDDEN;
     }
     private void addBananaFilterFromSelection(CharSequence selection) {
@@ -40468,7 +40468,7 @@ public class ChatActivity extends BaseFragment implements
                 ChatMessageUnsupportedCell cell = new ChatMessageUnsupportedCell(mContext, themeDelegate);
                 cell.setDelegate(getChatMessageCellDelegate());
                 view = cell;
-            } else if (viewType == -1000) {
+            } else if (type == ChatItemType.HIDDEN) {
                 view = new DummyView(mContext);
             } else {
                 throw new IllegalArgumentException("Unknown chat view type: " + viewType);
@@ -48764,13 +48764,13 @@ public class ChatActivity extends BaseFragment implements
                     items.add(LocaleController.getString(R.string.TranslateMessage));
                     options.add(OPTION_TRANSLATE);
                     icons.add(R.drawable.msg_translate);
-                } else if (selectedObject != null && org.telegram.messenger.banana.BananaHooks.quickTranslateButton(currentAccount) && selectedObject.contentType == 0 && !TextUtils.isEmpty(selectedObject.messageText)) {
+                } else if (selectedObject != null && org.telegram.messenger.banana.BananaHooks.quickTranslateButton(currentAccount) && selectedObject.contentType == ChatItemType.MESSAGE && !TextUtils.isEmpty(selectedObject.messageText)) {
                     items.add(LocaleController.getString(R.string.TranslateMessage));
                     options.add(OPTION_TRANSLATE);
                     icons.add(R.drawable.msg_translate);
                 }
                 addBananaMediaConversionOption(items, options, icons, selectedObject);
-                if (selectedObject != null && org.telegram.messenger.banana.BananaHooks.messageShot(currentAccount) && selectedObject.contentType == 0) {
+                if (selectedObject != null && org.telegram.messenger.banana.BananaHooks.messageShot(currentAccount) && selectedObject.contentType == ChatItemType.MESSAGE) {
                     items.add(LocaleController.getString(R.string.BananaMessageShot));
                     options.add(OPTION_MESSAGE_SHOT);
                     icons.add(R.drawable.msg_share);
@@ -49182,13 +49182,13 @@ public class ChatActivity extends BaseFragment implements
                     items.add(LocaleController.getString(R.string.TranslateMessage));
                     options.add(OPTION_TRANSLATE);
                     icons.add(R.drawable.msg_translate);
-                } else if (selectedObject != null && org.telegram.messenger.banana.BananaHooks.quickTranslateButton(currentAccount) && selectedObject.contentType == 0 && !TextUtils.isEmpty(selectedObject.messageText)) {
+                } else if (selectedObject != null && org.telegram.messenger.banana.BananaHooks.quickTranslateButton(currentAccount) && selectedObject.contentType == ChatItemType.MESSAGE && !TextUtils.isEmpty(selectedObject.messageText)) {
                     items.add(LocaleController.getString(R.string.TranslateMessage));
                     options.add(OPTION_TRANSLATE);
                     icons.add(R.drawable.msg_translate);
                 }
                 addBananaMediaConversionOption(items, options, icons, selectedObject);
-                if (selectedObject != null && org.telegram.messenger.banana.BananaHooks.messageShot(currentAccount) && selectedObject.contentType == 0) {
+                if (selectedObject != null && org.telegram.messenger.banana.BananaHooks.messageShot(currentAccount) && selectedObject.contentType == ChatItemType.MESSAGE) {
                     items.add(LocaleController.getString(R.string.BananaMessageShot));
                     options.add(OPTION_MESSAGE_SHOT);
                     icons.add(R.drawable.msg_share);

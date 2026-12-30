@@ -872,7 +872,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public AgentController getAgentController() {
-        if (agentController == null) {
+        if (agentController == null || !agentController.belongsToCurrentAccount()) {
             agentController = new AgentController(currentAccount);
         }
         return agentController;

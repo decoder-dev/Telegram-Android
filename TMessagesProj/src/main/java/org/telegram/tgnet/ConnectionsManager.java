@@ -376,7 +376,7 @@ public class ConnectionsManager extends BaseController {
 
     private void sendRequestInternal(TLMethod<?> object, RequestDelegate onCompleteOrig, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken) {
         if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("send request " + object + " with token = " + requestToken);
+            FileLog.d("send request " + (object instanceof TLMethod_agent_connect ? "agent.connect (credential redacted)" : object.getName()) + " with token = " + requestToken);
         }
 
         // --- AyuGram / BananaGram request hook
@@ -412,10 +412,17 @@ public class ConnectionsManager extends BaseController {
                             )
             ) {
                 if (!AyuState.consumeAllowedReadRequest(object) && !AyuState.getAllowReadPacket()) {
-                    var fakeRes = new TLGen_messages_AffectedMessages();
-                    // IDK if this should be -1 or what, check `TL_messages_readMessageContents` usages
-                    fakeRes.pts = -1;
-                    fakeRes.pts_count = 0;
+                    // Preserve the method's actual layer-239 return type when a
+                    // ghost policy suppresses the wire request.
+                    final TLObject fakeRes;
+                    if (object instanceof TLMethod_messages_readHistory || object instanceof TLMethod_messages_readMessageContents) {
+                        TLGen_messages_AffectedMessages affected = new TLGen_messages_AffectedMessages();
+                        affected.pts = -1;
+                        affected.pts_count = 0;
+                        fakeRes = affected;
+                    } else {
+                        fakeRes = new TLEnumObject<>(TLGen_Bool.boolTrue);
+                    }
 
                     try {
                         if (onCompleteOrig != null) {
@@ -540,7 +547,7 @@ public class ConnectionsManager extends BaseController {
                         error.code = errorCode;
                         error.text = errorText;
                         if (BuildVars.LOGS_ENABLED && error.code != -2000) {
-                            FileLog.e(object + " got error " + error.code + " " + error.text);
+                            FileLog.e(object instanceof TLMethod_agent_connect ? "agent.connect failed (" + error.code + ")" : object + " got error " + error.code + " " + error.text);
                         }
                     }
                     if ((connectionType & ConnectionTypeDownload) != 0 && VideoPlayer.activePlayers.isEmpty()) {
@@ -562,7 +569,7 @@ public class ConnectionsManager extends BaseController {
                     }
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("java received " + resp + (error != null ? " error = " + error : "") + " messageId = 0x" + Long.toHexString(requestMsgId));
-                        FileLog.dumpResponseAndRequest(currentAccount, object, resp, error, requestMsgId, finalStartRequestTime, requestToken);
+                        if (!(object instanceof TLMethod_agent_connect)) FileLog.dumpResponseAndRequest(currentAccount, object, resp, error, requestMsgId, finalStartRequestTime, requestToken);
                     }
                     final TLObject finalResponse = resp;
                     final TLRPC.TL_error finalError = error;
@@ -1650,7 +1657,7 @@ private static class DnsTxtLoadTask extends AsyncTask<Void, Void, NativeByteBuff
         TLRPC.TL_error error = new TLRPC.TL_error();
         error.code = code;
         error.text = text;
-        FileLog.dumpResponseAndRequest(currentAccount, callbacks.request, null, error, requestMsgId, callbacks.startRequestTime, requestToken);
+        if (!(callbacks.request instanceof TLMethod_agent_connect)) FileLog.dumpResponseAndRequest(currentAccount, callbacks.request, null, error, requestMsgId, callbacks.startRequestTime, requestToken);
     }
 
     @Keep

@@ -476,6 +476,7 @@ public class UserConfig extends BaseController {
 
     public void clearConfig() {
         org.telegram.messenger.banana.AccountScope.invalidate(currentAccount);
+        AgentController.clearStoredAccountState(currentAccount);
         org.telegram.messenger.banana.BananaHooks.clearAccountLocalData(currentAccount);
         org.telegram.messenger.banana.BananaSessionBackup.clear(currentAccount);
         org.telegram.messenger.banana.BananaArchiveLock.clearAccount(currentAccount);

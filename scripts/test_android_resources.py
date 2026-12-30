@@ -75,5 +75,13 @@ class AndroidResources(unittest.TestCase):
         strings = {e.get("name") for e in ET.parse(MAIN / "res/values/strings.xml").getroot()}
         for name in ("AudioRecorderUseNewRecorder", "Gift2ResaleSearchHint"):
             self.assertIn(name, strings)
-        for name in ("gift_bubble.agsl", "roundcamera_flash_off.json", "roundcamera_flash_on.json", "roundcamera_flip.json"):
-            self.assertTrue((MAIN / "res/raw" / name).is_file(), name)
+        # Full 13.5 source migration removed these four caller-dependent assets.
+        # Any remaining Java/Kotlin caller must still have its matching resource.
+        removed = ("gift_bubble.agsl", "roundcamera_flash_off.json", "roundcamera_flash_on.json", "roundcamera_flip.json")
+        callers = [path for path in (MAIN / "java").rglob("*")
+                   if path.suffix in (".java", ".kt")]
+        for name in removed:
+            resource_id = Path(name).stem
+            if not (MAIN / "res/raw" / name).is_file():
+                pattern = re.compile(r"\bR\.raw\." + re.escape(resource_id) + r"\b")
+                self.assertFalse([str(path) for path in callers if pattern.search(path.read_text(errors="replace"))], name)

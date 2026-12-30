@@ -156,3 +156,8 @@
 -keep class org.vosk.** { *; }
 # Preserve extractor metadata DTOs used by Jackson and the executable loader.
 -keep class com.yausername.** { *; }
+
+# Native Rust transport invokes the bounded proxy resolver from attached JVM worker threads.
+-keep class org.telegram.messenger.banana.ProxyDnsResolver {
+    public static java.lang.String[] resolve(java.lang.String);
+}

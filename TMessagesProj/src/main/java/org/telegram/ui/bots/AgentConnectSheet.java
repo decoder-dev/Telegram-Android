@@ -103,7 +103,7 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
         keyHeaderView.addView(keyErrorView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.BOTTOM, 21, 15, 21, 0));
 
         keyEditText = new EditTextCell(context, "", true, false, -1, resourcesProvider);
-        keyEditText.editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        keyEditText.editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         keyEditText.editText.setTypeface(Typeface.MONOSPACE);
         // the key is monospace, its placeholder is not: draw the placeholder separately
         keyPlaceholderView = new TextView(context);
@@ -257,7 +257,7 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
     }
 
     private void connect() {
-        if (provider == null || connecting) return;
+        if (provider == null || connecting || !controller.belongsToCurrentAccount()) return;
         final String key = keyEditText.getText().toString().trim();
         if (TextUtils.isEmpty(key)) return;
         connecting = true;
@@ -266,6 +266,7 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
         updateButton();
         final String providerId = provider.id;
         controller.connect(providerId, key, err -> {
+            if (!controller.belongsToCurrentAccount()) return;
             connecting = false;
             button.setLoading(false);
             if (provider != null) {
@@ -310,6 +311,7 @@ public class AgentConnectSheet extends NewBottomSheet implements NotificationCen
     public void dismiss() {
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.agentSettingsUpdated);
         AndroidUtilities.hideKeyboard(keyEditText.editText);
+        keyEditText.editText.setText("");
         super.dismiss();
     }
 
