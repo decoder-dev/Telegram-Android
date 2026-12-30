@@ -7,6 +7,11 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Bundle;
+import android.view.InputDevice;
+import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -41,6 +46,13 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import android.view.ViewTreeObserver;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
@@ -51,15 +63,57 @@ public class Official135FeatureTest {
     private static final String[] THEMES={"Classic White","Banana Cream","Banana Graphite","Classic Black"};
     private static final String[] LANGUAGES={"en","ru"};
 
+    private static final long MAIN_TIMEOUT_MS=15000, IO_TIMEOUT_MS=15000;
+
+    private static void phase(Instrumentation i,String name) {
+        Bundle status=new Bundle();
+        status.putString("stream","[Official135 picker] "+name+" at "+SystemClock.uptimeMillis()+"ms\n");
+        i.sendStatus(2,status);
+    }
+
+    private static <T> T result(FutureTask<T> task,long timeout,String operation,boolean interrupt) {
+        try {return task.get(timeout,TimeUnit.MILLISECONDS);}
+        catch(TimeoutException e) {
+            task.cancel(interrupt);
+            throw new AssertionError("Timed out waiting for "+operation+" after "+timeout+"ms",e);
+        } catch(InterruptedException e) {
+            task.cancel(interrupt);Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted waiting for "+operation,e);
+        } catch(ExecutionException e) {
+            Throwable cause=e.getCause();
+            if(cause instanceof AssertionError)throw (AssertionError)cause;
+            if(cause instanceof RuntimeException)throw (RuntimeException)cause;
+            throw new AssertionError(operation+" failed",cause);
+        }
+    }
+
+    // A posted, bounded UI operation is not an assertion that the entire animated
+    // process has become idle. A wedged main thread is an explicit test failure.
+    private static <T> T mainCall(Callable<T> operation,long timeout,String description) {
+        FutureTask<T> task=new FutureTask<>(operation);
+        assertTrue("Unable to post "+description,new Handler(Looper.getMainLooper()).post(task));
+        return result(task,timeout,description,false);
+    }
+
+    private static void onMain(String name,Runnable operation) {
+        mainCall(()->{operation.run();return null;},MAIN_TIMEOUT_MS,name);
+    }
+
+    private static <T> T ioCall(String name,Callable<T> operation) {
+        FutureTask<T> task=new FutureTask<>(operation);
+        Thread worker=new Thread(task,"qa-picker-"+name);worker.setDaemon(true);worker.start();
+        return result(task,IO_TIMEOUT_MS,name,true);
+    }
+
     private static void await(Instrumentation i,BooleanSupplier condition,String description,long timeout) {
         long deadline=SystemClock.uptimeMillis()+timeout;
-        AtomicBoolean ready=new AtomicBoolean();
         do {
-            i.runOnMainSync(()->ready.set(condition.getAsBoolean()));
-            if(ready.get()) return;
-            SystemClock.sleep(50);
+            long remaining=deadline-SystemClock.uptimeMillis();
+            if(remaining<=0)break;
+            if(mainCall(condition::getAsBoolean,Math.min(MAIN_TIMEOUT_MS,remaining),description))return;
+            SystemClock.sleep(Math.min(50,Math.max(0,deadline-SystemClock.uptimeMillis())));
         } while(SystemClock.uptimeMillis()<deadline);
-        fail(description);
+        fail(description+" (bounded readiness timed out)");
     }
 
     private static void await(Instrumentation i,BooleanSupplier condition,String description) {
@@ -84,15 +138,67 @@ public class Official135FeatureTest {
         return ref.get();
     }
 
-    private static void shot(Instrumentation i,String name) throws Exception {
+    /** Prove the settled picker has actually drawn, without waiting for unrelated animations. */
+    private static void awaitRenderedFrame(View view,String description) {
+        CountDownLatch drawn=new CountDownLatch(1);
+        Runnable callback=drawn::countDown;
+        AtomicReference<ViewTreeObserver> observerRef=new AtomicReference<>();
+        AtomicReference<ViewTreeObserver.OnDrawListener> listenerRef=new AtomicReference<>();
+        Throwable failure=null;
+        try {
+            onMain("schedule frame "+description,()->{
+                assertTrue("Screenshot host must be attached",view.isAttachedToWindow());
+                ViewTreeObserver observer=view.getViewTreeObserver();observerRef.set(observer);
+                assertTrue(observer.isAlive());
+                if(view.isHardwareAccelerated()) {
+                    observer.registerFrameCommitCallback(callback);
+                } else {
+                    ViewTreeObserver.OnDrawListener listener=()->view.post(callback);
+                    listenerRef.set(listener);observer.addOnDrawListener(listener);
+                }
+                view.invalidate();
+            });
+            assertTrue("No rendered frame after settled "+description,drawn.await(IO_TIMEOUT_MS,TimeUnit.MILLISECONDS));
+        } catch(InterruptedException e) {
+            Thread.currentThread().interrupt();AssertionError error=new AssertionError("Interrupted render frame "+description,e);failure=error;throw error;
+        } catch(RuntimeException | AssertionError e) {failure=e;throw e;} finally {
+            // A failed production render must never block cleanup. A queued operation
+            // is cancelled by onMain if the main thread does not respond.
+            try {onMain("remove frame callback "+description,()->{
+                ViewTreeObserver observer=observerRef.get();
+                if(observer!=null&&observer.isAlive()) {
+                    ViewTreeObserver.OnDrawListener listener=listenerRef.get();
+                    if(listener!=null)observer.removeOnDrawListener(listener);
+                    else observer.unregisterFrameCommitCallback(callback);
+                }
+            });} catch(RuntimeException | AssertionError cleanup){if(failure!=null)failure.addSuppressed(cleanup);else throw cleanup;}
+        }
+    }
+
+    private static void shot(Instrumentation i,String name) {
         if("false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true"))) return;
         File dir=i.getTargetContext().getExternalFilesDir("banana-smoke");
         assertNotNull(dir); assertTrue(dir.isDirectory()||dir.mkdirs());
-        Bitmap image=i.getUiAutomation().takeScreenshot();
-        assertNotNull(image);
-        try(FileOutputStream out=new FileOutputStream(new File(dir,name+".png"))) {
-            assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));
-        } finally { image.recycle(); }
+        File finalFile=new File(dir,name+".png");
+        File temporary=new File(dir,name+".png.partial");
+        AtomicBoolean abandoned=new AtomicBoolean();
+        try {
+            ioCall("actual screenshot "+name,()->{
+                Bitmap image=i.getUiAutomation().takeScreenshot();
+                assertNotNull(image);
+                try {
+                    if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
+                    try(FileOutputStream out=new FileOutputStream(temporary)) {
+                        assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,out));
+                    }
+                    if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
+                    return null;
+                } finally {image.recycle();if(abandoned.get())temporary.delete();}
+            });
+            assertTrue("Publish completed actual screenshot",temporary.renameTo(finalFile));
+        } catch(RuntimeException | AssertionError e) {
+            abandoned.set(true);temporary.delete();throw e;
+        }
     }
 
     private static boolean shown(LaunchActivity host,BaseFragment fragment) {
@@ -105,40 +211,103 @@ public class Official135FeatureTest {
         return v instanceof MessageStylePickerView ? (MessageStylePickerView)v : null;
     }
 
+    private static Field reflected(Class<?> type,String name) {
+        try {Field f=type.getDeclaredField(name);f.setAccessible(true);return f;}
+        catch(ReflectiveOperationException e){throw new AssertionError("Missing production field "+name,e);}
+    }
+
+    private static boolean settled(LaunchActivity host,ThemeActivity screen,RecyclerListView list,int row,
+                                   int style,Field progress,Field selected,Field textSizeRow) {
+        if(!shown(host,screen)||!host.hasWindowFocus()||list.isComputingLayout()||list.isAnimating()||
+                list.getScrollState()!=androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE||
+                list.isLayoutRequested())return false;
+        MessageStylePickerView picker=findPicker(list,row);
+        if(picker==null||!picker.isAttachedToWindow()||!picker.isShown()||!picker.isLaidOut()||picker.isLayoutRequested())return false;
+        try {
+            if(progress.getFloat(picker)<0.999f||selected.getInt(picker)!=style)return false;
+            int previewRow=textSizeRow.getInt(screen);
+            androidx.recyclerview.widget.RecyclerView.ViewHolder preview=previewRow<0?null:list.findViewHolderForAdapterPosition(previewRow);
+            if(preview!=null) {
+                View view=preview.itemView;
+                // The visible production TextSizeCell can own the independent
+                // morph/reveal animator. If recycled, it cannot affect this frame.
+                Class<?> type=view.getClass();
+                while(type!=null&&!type.getSimpleName().equals("TextSizeCell"))type=type.getSuperclass();
+                if(type!=null&&(reflected(type,"morphAnimator").get(view)!=null||
+                        reflected(type,"revealAnimator").get(view)!=null||
+                        reflected(type,"previewHeightFrom").getInt(view)>=0||view.isLayoutRequested()))return false;
+            }
+        } catch(IllegalAccessException e){throw new AssertionError(e);}
+        return picker.getGlobalVisibleRect(new Rect())&&SharedConfig.getMessageStyle()==style&&
+                MessagesController.getGlobalMainSettings().getBoolean("compactMode",false)==(style==SharedConfig.MESSAGE_STYLE_PLAIN);
+    }
+
     private static void tapStyle(Instrumentation i,MessageStylePickerView picker,int style) {
         final float[] pt=new float[2];
-        i.runOnMainSync(()->{
+        onMain("physical card geometry",()->{
             Rect visible=new Rect();
             assertTrue("Actual picker must be visible",picker.getGlobalVisibleRect(visible));
             int[] xy=new int[2];picker.getLocationOnScreen(xy);
-            pt[0]=xy[0]+picker.getWidth()*(style==SharedConfig.MESSAGE_STYLE_PLAIN?0.75f:0.25f);
-            pt[1]=xy[1]+AndroidUtilities.dp(35);
+            try {
+                RectF card=((RectF[])reflected(MessageStylePickerView.class,"cards").get(picker))[style];
+                assertTrue("Production card bounds must be laid out",card.width()>0&&card.height()>0);
+                pt[0]=xy[0]+card.centerX();pt[1]=xy[1]+card.centerY();
+            } catch(IllegalAccessException e){throw new AssertionError(e);}
             assertTrue("Card touch must be within the viewport",visible.contains((int)pt[0],(int)pt[1]));
         });
-        long t=SystemClock.uptimeMillis();
-        MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,pt[0],pt[1],0);
-        MotionEvent up=MotionEvent.obtain(t,t+80,MotionEvent.ACTION_UP,pt[0],pt[1],0);
+        AtomicBoolean abandoned=new AtomicBoolean();
         try {
-            i.sendPointerSync(down);SystemClock.sleep(80);i.sendPointerSync(up);
-        } finally {down.recycle();up.recycle();}
+            ioCall("physical touch injection",()->{
+                long t=SystemClock.uptimeMillis();
+                boolean downSent=false,upSent=false;
+                MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,pt[0],pt[1],0);
+                down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                try {
+                    assertFalse("Touch cancelled before dispatch",abandoned.get());
+                    downSent=i.getUiAutomation().injectInputEvent(down,false);
+                    assertTrue("Actual DOWN input accepted",downSent);
+                    Thread.sleep(80);
+                    assertFalse("Touch cancelled before UP",abandoned.get()||Thread.currentThread().isInterrupted());
+                    MotionEvent up=MotionEvent.obtain(t,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,pt[0],pt[1],0);
+                    up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                    try {upSent=i.getUiAutomation().injectInputEvent(up,false);assertTrue("Actual UP input accepted",upSent);}
+                    finally {up.recycle();}
+                    return null;
+                } finally {
+                    down.recycle();
+                    if(downSent&&!upSent) {
+                        MotionEvent cancel=MotionEvent.obtain(t,SystemClock.uptimeMillis(),MotionEvent.ACTION_CANCEL,pt[0],pt[1],0);
+                        cancel.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                        try{i.getUiAutomation().injectInputEvent(cancel,false);}finally{cancel.recycle();}
+                    }
+                }
+            });
+        } catch(RuntimeException | AssertionError e){abandoned.set(true);throw e;}
     }
 
     @Test public void officialMessageStylePickerPersistsAndIsAccessibleInEveryPalette() throws Exception {
         Instrumentation i=InstrumentationRegistry.getInstrumentation();
+        phase(i,"open-host begin");
         LaunchActivity host=openHost(i);
+        phase(i,"open-host ready");
         int original=SharedConfig.getMessageStyle();
         Theme.ThemeInfo originalTheme=Theme.getActiveTheme();
         LocaleController.LocaleInfo originalLocale=LocaleController.getInstance().getCurrentLocaleInfo();
         Field rowField=ThemeActivity.class.getDeclaredField("messageStyleRow");rowField.setAccessible(true);
         Field listField=ThemeActivity.class.getDeclaredField("listView");listField.setAccessible(true);
+        Field progress=reflected(MessageStylePickerView.class,"progress"),selected=reflected(MessageStylePickerView.class,"selected");
+        Field textSizeRow=reflected(ThemeActivity.class,"textSizeRow");
+        Throwable failure=null;
         try {
             String variant=InstrumentationRegistry.getArguments().getString("banana_settings_variant");
             assertTrue("Unknown locale/palette variant",variant==null||variant.matches("(en|ru):[0-3]"));
             for(String lang:LANGUAGES) for(int themeIndex=0;themeIndex<THEMES.length;themeIndex++) {
                 if(variant!=null&&!variant.equals(lang+":"+themeIndex))continue;
                 final String theme=THEMES[themeIndex];
+                String scenario=lang+":"+themeIndex;
+                phase(i,scenario+" present settings");
                 AtomicReference<ThemeActivity> ref=new AtomicReference<>();
-                i.runOnMainSync(()->{
+                onMain("main UI operation",()->{
                     LocaleController.getInstance().applyLanguage(LocaleController.getInstance().languagesDict.get(lang),true,true,0);
                     Theme.applyTheme(Theme.getTheme(theme));
                     // The real settings row must perform the mutation, not the fixture.
@@ -149,9 +318,10 @@ public class Official135FeatureTest {
                 });
                 ThemeActivity screen=ref.get();
                 await(i,()->shown(host,screen),"Actual Chat Settings must open");
+                phase(i,scenario+" settings shown");
                 AtomicReference<RecyclerListView> listRef=new AtomicReference<>();
                 AtomicReference<Integer> rowRef=new AtomicReference<>();
-                i.runOnMainSync(()->{
+                onMain("main UI operation",()->{
                     try {
                         // Cold settings navigation must initialize real shared drawables, not
                         // hide a missing background in a draw-time null check. Both styles,
@@ -178,17 +348,32 @@ public class Official135FeatureTest {
                     MessageStylePickerView p=findPicker(listRef.get(),rowRef.get());
                     return p!=null && p.isLaidOut() && p.isShown() && !listRef.get().isComputingLayout();
                 },"Actual message-style picker must be laid out and visible");
+                phase(i,scenario+" picker laid out");
                 for(int style:new int[]{SharedConfig.MESSAGE_STYLE_PLAIN,SharedConfig.MESSAGE_STYLE_BUBBLES}) {
+                    String step=scenario+":"+style;
+                    phase(i,step+" physical tap begin");
                     AtomicReference<MessageStylePickerView> pickerRef=new AtomicReference<>();
-                    i.runOnMainSync(()->pickerRef.set(findPicker(listRef.get(),rowRef.get())));
+                    onMain("resolve actual picker",()->pickerRef.set(findPicker(listRef.get(),rowRef.get())));
                     assertNotNull(pickerRef.get());
                     tapStyle(i,pickerRef.get(),style);
+                    phase(i,step+" physical tap accepted");
                     await(i,()->SharedConfig.getMessageStyle()==style &&
                             MessagesController.getGlobalMainSettings().getBoolean("compactMode",false)==(style==SharedConfig.MESSAGE_STYLE_PLAIN),
                             "Physical card tap must persist selected style");
-                    SystemClock.sleep(650);
-                    i.waitForIdleSync();
-                    i.runOnMainSync(()->{
+                    phase(i,step+" persisted state");
+                    // Observe local production animation/layout, not global looper idleness.
+                    await(i,()->settled(host,screen,listRef.get(),rowRef.get(),style,progress,selected,textSizeRow),
+                            step+" picker/preview must settle");
+                    SystemClock.sleep(100);
+                    await(i,()->settled(host,screen,listRef.get(),rowRef.get(),style,progress,selected,textSizeRow),
+                            step+" selection must remain settled");
+                    phase(i,step+" animations settled");
+                    awaitRenderedFrame(host.getWindow().getDecorView(),step);
+                    phase(i,step+" rendered frame committed");
+                    SystemClock.sleep(60); // commit is submitted, not necessarily displayed yet
+                    await(i,()->settled(host,screen,listRef.get(),rowRef.get(),style,progress,selected,textSizeRow),
+                            step+" settled state after rendered frame");
+                    onMain("main UI operation",()->{
                         MessageStylePickerView picker=findPicker(listRef.get(),rowRef.get());assertNotNull(picker);
                         AccessibilityNodeInfo node=picker.createAccessibilityNodeInfo();
                         try {
@@ -201,20 +386,24 @@ public class Official135FeatureTest {
                             assertTrue("Accessibility label must say the selected style",text.contains(selected));
                         } finally {node.recycle();}
                     });
+                    phase(i,step+" accessibility verified; screenshot begin");
                     shot(i,"official135-"+lang+"-"+theme+"-style-"+(style==SharedConfig.MESSAGE_STYLE_PLAIN?"plain":"bubbles"));
+                    phase(i,step+" screenshot complete");
                 }
-                i.runOnMainSync(screen::finishFragment);
+                phase(i,scenario+" finish settings");
+                onMain("finish style settings",screen::finishFragment);
                 await(i,()->host.getActionBarLayout().getLastFragment()!=screen &&
                         !host.getActionBarLayout().isTransitionAnimationInProgress(),"Chat Settings must return to host");
+                phase(i,scenario+" complete");
             }
-        } finally {
-            i.runOnMainSync(()->{
+        } catch(Exception | AssertionError e) {failure=e;throw e;} finally {
+            try {onMain("restore style and palette",()->{
                 SharedConfig.setMessageStyle(original);
                 Theme.applyChatTheme(false,false);
                 if(originalLocale!=null) LocaleController.getInstance().applyLanguage(originalLocale,true,true,0);
                 if(originalTheme!=null) Theme.applyTheme(originalTheme);
                 host.finish();
-            });
+            });} catch(RuntimeException | AssertionError restore) {if(failure!=null)failure.addSuppressed(restore);else throw restore;}
         }
     }
 
@@ -228,7 +417,7 @@ public class Official135FeatureTest {
         // account. Do not create a call, load a real code, or disable secure rendering for proof.
         SecurityCodeChatHiddenActivity screen=new SecurityCodeChatHiddenActivity();
         try {
-            i.runOnMainSync(()->{
+            onMain("main UI operation",()->{
                 assertFalse("Fresh unsigned host should not already be secure",
                         (host.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
                 host.getActionBarLayout().presentFragment(new INavigationLayout.NavigationParams(screen).setNoAnimation(true));
@@ -236,8 +425,7 @@ public class Official135FeatureTest {
             await(i,()->shown(host,screen)&&FlagSecureReason.isSecuredNow(host.getWindow())&&
                     (host.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0,
                     "Production security-code warning must acquire real FLAG_SECURE");
-            i.waitForIdleSync();
-            i.runOnMainSync(()->{
+            onMain("verified secure screen exit",()->{
                 assertTrue(FlagSecureReason.isSecuredNow(host.getWindow()));
                 assertTrue((host.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0);
                 screen.finishFragment();
@@ -247,7 +435,7 @@ public class Official135FeatureTest {
                     (host.getWindow().getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)==0,
                     "Secure reason must be released on real fragment exit");
             // Deliberately no screenshot of a FLAG_SECURE window; functional flag assertions are evidence.
-        } finally {i.runOnMainSync(host::finish);}
+        } finally {onMain("finish protected screen host",host::finish);}
     }
 
     private static TLGen_agent_Model model(String id) {
@@ -281,7 +469,7 @@ public class Official135FeatureTest {
 
     @Test public void officialAgentSettingsAndRecentModelsStayScopedWithoutProviderRequests() {
         Instrumentation i=InstrumentationRegistry.getInstrumentation();
-        i.runOnMainSync(()->{
+        onMain("main UI operation",()->{
             ApplicationLoader.postInitApplication();
             assertFalse(UserConfig.getInstance(0).isClientActivated());assertFalse(UserConfig.getInstance(1).isClientActivated());
             final String provider="offline-qa-provider", other="offline-qa-other";
