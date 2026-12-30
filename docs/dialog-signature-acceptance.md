@@ -111,8 +111,7 @@ The official Android implementation's exact source test branch of
 149.154.167.40, and 149.154.175.117 at TCP 443, distinct from production:
 https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/jni/tgnet/ConnectionsManager.cpp.
 The host runner checks these exact literals against the integrated audited
-upstream-derived C++ source before allowing them. IPv6 external traffic is
-denied rather than expanding the allowlist; all external DNS/DoH, forwarding,
+upstream-derived C++ source before allowing them. All IPv6 and loopback socket egress are denied; all DNS/DoH, forwarding,
 other TCP/UDP ports, proxy/CDN fallbacks and production addresses are denied.
 
 On a **new disposable rootable emulator only**, reviewed but not executed:
@@ -124,14 +123,14 @@ python3 scripts/run-test-network-chat.py --serial emulator-5554 \
   --output build/test-chat-evidence --explicit-test-network-only
 ```
 
-The runner refuses preinstalled Telegram and non-debug APKs, installs a
+The runner refuses any preinstalled third-party app or Android system account, non-debug APKs, any ADB forward/reverse or emulator console redirection, system proxy/PAC, VPN/bridge/tunnel route, and guest/host destination NAT or transparent proxy. An ordinary rootable emulator and auditable host routing/firewall state are required; inaccessible state means unavailable, not permission to proceed. It installs a
 default-deny OUTPUT and FORWARD chain for both IPv4 and IPv6 before installing
 or launching any client, independently checks the rules immediately before
 launch, and leaves them locked even on failure. The instrumentation independently
 reads the guest root rules and checks native test backend before/after
 explicit RPCs and UI operations. No app traffic can reach non-test external
 addresses even if its background controllers attempt production calls.
-It uses one randomized test number, does not retry collisions, refuses signup
+It uses one randomized test number, accepts only the documented five-digit reserved SMS (not an app code), does not retry collisions, refuses signup
 when interactive terms are returned, binds local UserConfig only after a
 successful new-account signup with a matching returned phone and a nonzero
 user ID, disables contact sync, and confines direct RPCs to InputPeerSelf.
@@ -147,7 +146,7 @@ For the download probe both source and cache must be absent first; if upload
 cache is still present or a separate download cannot be demonstrated, result is
 unavailable/failed, **not** a claimed successful download. Two fixed screenshots
 of the newly owned Saved Messages chat are pulled only when the entire test
-passes. No auth flow screenshots, raw logcat/instrumentation output, phone, auth
+passes, and retained only after cleanup succeeds. Native checks immediately before and after capture require active self ChatActivity, focused synthetic text plus visible IME or actual pinned synthetic file without IME, and the active app accessibility root. No auth flow screenshots, raw logcat/instrumentation output, phone, auth
 codes or hashes are exported; only sanitized stage names and artifact digests.
 Finally force-stop and clear only the newly installed disposable package; destroy
 the emulator. Never restore production networking. Legacy standalone unguarded

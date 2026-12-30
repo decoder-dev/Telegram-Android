@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from telegram_test_network_guard import lock, verify, cmd, adb_shell, require
+from telegram_test_network_guard import lock, verify, cmd, adb_shell, require, no_preexisting_identity
 
 ROOT=Path(__file__).resolve().parents[1]
 PACKAGE="org.telegram.messenger.web"
@@ -57,11 +57,14 @@ def main():
         lock(a.serial,ROOT/"TMessagesProj/jni/tgnet/ConnectionsManager.cpp")
         locked=True
         require(TEST_PACKAGE not in adb_shell(a.serial,"pm","list","packages"),"test APK already installed")
-        # All non-loopback guest egress now restricted to the three official test DC TCP endpoints.
-        for apk in (a.app,a.test):
+        # All guest egress now restricted to the three official test DC TCP endpoints.
+        for apk, allowed in ((a.app,(PACKAGE,)),(a.test,(PACKAGE,TEST_PACKAGE))):
             verify(a.serial)
             require("Success" in cmd(a.serial,"install","-t",str(apk.resolve())),"fresh APK installation failed")
+            verify(a.serial)
+            no_preexisting_identity(a.serial,allowed)
         verify(a.serial)
+        no_preexisting_identity(a.serial,(PACKAGE,TEST_PACKAGE))
         # Never capture raw device logs, identities, codes, secrets, screenshots of auth flow.
         run=subprocess.run(["adb","-s",a.serial,"shell","am","instrument","-w","-r","-e","class",CLASS,
             "-e","banana_live_test_chat","YES",TEST_PACKAGE+"/androidx.test.runner.AndroidJUnitRunner"],
@@ -91,6 +94,9 @@ def main():
                 verify(a.serial)
             except (ValueError,OSError,subprocess.SubprocessError):
                 manifest["result"]="unavailable_or_failed"
+        if manifest["result"]!="success":
+            manifest.pop("screenshots",None)
+            for name in SHOTS:(a.output/name).unlink(missing_ok=True)
         (a.output/"live-chat-evidence.json").write_text(json.dumps(manifest,indent=2)+"\n")
     require(manifest["result"]=="success","Live QA cleanup or acceptance failed")
 

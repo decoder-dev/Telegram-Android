@@ -15,6 +15,7 @@ import org.junit.Test;
 import org.telegram.messenger.*;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.INavigationLayout;
@@ -43,7 +44,7 @@ public final class BananaLiveChatTest {
     private static final String PREFIX="Banana synthetic QA";
     private Instrumentation i;
     private ConnectionsManager manager;
-    private boolean sessionAuthorized, owned;
+    private boolean authAttempted, sessionAuthorized, owned;
     private long self;
     private final String[] dc={"149.154.175.40","149.154.167.40","149.154.175.117"};
 
@@ -57,13 +58,55 @@ public final class BananaLiveChatTest {
         }
     }
 
+    private void noRedirects(String table) {
+        java.util.HashSet<String> chains=new java.util.HashSet<>();
+        assertTrue("Unreadable NAT table",table.startsWith("-P ") && table.contains("-P OUTPUT "));
+        for(String line:table.split("\n"))if(line.startsWith("-N "))chains.add(line.substring(3).trim());
+        for(String line:table.split("\n")) {
+            if(line.startsWith("-A ")) {
+                java.util.regex.Matcher target=java.util.regex.Pattern.compile("(?:^| )(?:-j|--jump|-g|--goto) ([^ ]+)").matcher(line);
+                assertTrue("NAT target missing",target.find());
+                String name=target.group(1);
+                assertTrue("Reject any NAT redirection or unknown target",("RETURN".equals(name)||chains.contains(name))&&!target.find());
+            } else assertTrue("Unrecognized NAT rule",line.startsWith("-N ")||line.startsWith("-P "));
+        }
+    }
+
+    private void noGuestProxyOrBridge() throws Exception {
+        for(String key:new String[]{"http_proxy","global_http_proxy_host","global_http_proxy_port",
+                "global_http_proxy_exclusion_list","global_proxy_pac_url","global_http_proxy_pac"}) {
+            String value=shell("settings get global "+key);
+            assertTrue("Proxy/PAC configured or unreadable",value.equals("null")||value.isEmpty()||
+                    value.equals(":0")||value.equals("0")||value.equals("-1"));
+        }
+        String network=shell("dumpsys connectivity");
+        assertTrue("Unreadable active network list",network.contains("NetworkAgentInfo"));
+        for(String line:network.split("\n"))if(line.contains("NetworkAgentInfo"))
+            assertFalse("Active VPN",line.matches("(?i).*\\b(?:VPN|TRANSPORT_VPN)\\b.*"));
+        String links=shell("ip -o link show");
+        assertFalse("Interface list unreadable",links.isEmpty());
+        for(String line:links.split("\n")) {
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("^\\d+: ([^:@ ]+)").matcher(line);
+            assertTrue("Unrecognized interface listing",m.find());
+            assertFalse("VPN/tunnel/bridge present",m.group(1).matches("(?i)^(tun|tap|wg|ppp|veth|br|ifb|vpn).*"));
+        }
+        for(String ip:dc) {
+            String route=shell("ip route get "+ip);
+            assertTrue("Unexpected test DC route",route.matches("(?s).*\\bdev (?:wlan0|eth0)\\b.*")&&!route.contains("linkdown"));
+        }
+    }
+
     private void firewall() throws Exception {
+        noGuestProxyOrBridge();
         for(String tool:new String[]{"iptables","ip6tables"}) {
-            String chain="-N BANANA_TEST_ONLY\n-A BANANA_TEST_ONLY -o lo -j ACCEPT\n";
+            String chain="-N BANANA_TEST_ONLY\n";
             if(tool.equals("iptables")) for(String ip:dc)
                 chain+="-A BANANA_TEST_ONLY -d "+ip+"/32 -p tcp -m tcp --dport 443 -j ACCEPT\n";
             chain+="-A BANANA_TEST_ONLY -j DROP";
-            assertEquals("Exact guest firewall required",chain,shell(tool+" -w -S BANANA_TEST_ONLY"));
+            assertTrue("Exact guest firewall required",chain.equals(shell(tool+" -w -S BANANA_TEST_ONLY")));
+            noRedirects(shell(tool+" -w -t nat -S"));
+            String mangle=shell(tool+" -w -t mangle -S");
+            assertTrue("Mangle redirection or unreadable",mangle.startsWith("-P ")&&!mangle.matches("(?is).*\\b(TPROXY|DNAT|SNAT|REDIRECT|NETMAP|MASQUERADE)\\b.*"));
             assertTrue("Output must default-deny before any established flow",shell(tool+" -w -S OUTPUT")
                     .startsWith("-P OUTPUT DROP\n-A OUTPUT -j BANANA_TEST_ONLY\n"));
             assertTrue("No forwarding",shell(tool+" -w -S FORWARD").startsWith("-P FORWARD DROP\n-A FORWARD -j DROP"));
@@ -84,7 +127,7 @@ public final class BananaLiveChatTest {
         i.sendStatus(0,status);
     }
 
-    private TLObject rpc(TLObject request,boolean beforeLogin) throws Exception {
+    private TLObject rpc(TLMethod<?> request,boolean beforeLogin) throws Exception {
         guard();
         CountDownLatch latch=new CountDownLatch(1);
         AtomicReference<TLObject> answer=new AtomicReference<>();
@@ -159,13 +202,40 @@ public final class BananaLiveChatTest {
         } catch(ReflectiveOperationException e) {throw new AssertionError(e);}
     }
 
-    private void shot(String stage) throws Exception {
-        guard();
-        File dir=i.getTargetContext().getExternalFilesDir("banana-test-chat");
-        assertNotNull(dir);assertTrue(dir.isDirectory()||dir.mkdirs());
+    private void verifyShot(LaunchActivity host, ChatActivity chat, String stage, ChatActivityEnterView composer,
+                            String typedText, int documentId) {
+        i.runOnMainSync(()->{
+            assertTrue("Only the newly owned self chat may be captured",owned && self>0 &&
+                    host==LaunchActivity.instance && !host.isFinishing() && host.hasWindowFocus() &&
+                    host.getActionBarLayout().getLastFragment()==chat && chat.getDialogId()==self &&
+                    chat.getCurrentAccount()==ACCOUNT && UserConfig.getInstance(ACCOUNT).getClientUserId()==self);
+            boolean ime=composer.getRootWindowInsets()!=null&&composer.getRootWindowInsets().isVisible(WindowInsets.Type.ime());
+            if("own-chat-keyboard".equals(stage)) {
+                assertTrue("Only focused synthetic composer text",ime && composer.getEditField().hasFocus() &&
+                        typedText.equals(composer.getEditField().getText().toString()));
+            } else {
+                assertTrue("Only verified pinned synthetic file may be captured",!ime && pinnedViewVisible(chat) &&
+                        visibleCell(chat,documentId)!=null);
+            }
+        });
+        AccessibilityNodeInfo root=i.getUiAutomation().getRootInActiveWindow();
+        assertNotNull("Active app accessibility root required",root);
+        try {assertTrue("No non-app active overlay may be captured",
+                i.getTargetContext().getPackageName().contentEquals(root.getPackageName()));}
+        finally {root.recycle();}
+    }
+
+    private void shot(String stage, LaunchActivity host, ChatActivity chat, ChatActivityEnterView composer,
+                      String typedText, int documentId) throws Exception {
+        guard();verifyShot(host,chat,stage,composer,typedText,documentId);
         Bitmap bitmap=i.getUiAutomation().takeScreenshot();assertNotNull(bitmap);
-        try(FileOutputStream stream=new FileOutputStream(new File(dir,stage+".png"))) {
-            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,stream));
+        try {
+            verifyShot(host,chat,stage,composer,typedText,documentId);guard();
+            File dir=i.getTargetContext().getExternalFilesDir("banana-test-chat");
+            assertNotNull(dir);assertTrue(dir.isDirectory()||dir.mkdirs());
+            try(FileOutputStream stream=new FileOutputStream(new File(dir,stage+".png"))) {
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,stream));
+            }
         } finally {bitmap.recycle();}
     }
 
@@ -174,6 +244,15 @@ public final class BananaLiveChatTest {
         assertEquals("Explicit external QA opt-in","YES",InstrumentationRegistry.getArguments().getString("banana_live_test_chat"));
         assertTrue("Debug emulator only",BuildVars.DEBUG_VERSION && ("ranchu".equals(Build.HARDWARE)||"goldfish".equals(Build.HARDWARE)));
         firewall(); // before initializing any app account
+        String systemAccounts=shell("dumpsys account");
+        java.util.regex.Matcher accountCounts=java.util.regex.Pattern.compile("(?m)^\\s*Accounts:\\s*(\\d+)\\s*$").matcher(systemAccounts);
+        assertTrue("Cannot establish empty Android system accounts",accountCounts.find());
+        do {assertTrue("Existing Android system account",accountCounts.group(1).equals("0"));}
+        while(accountCounts.find());
+        assertFalse("Existing Android system account",systemAccounts.matches("(?s).*Account\\s*\\{.*"));
+        for(String line:shell("pm list packages -3").split("\n"))if(!line.isEmpty())
+            assertTrue("Unexpected third-party app",line.equals("package:"+i.getTargetContext().getPackageName()) ||
+                    line.equals("package:"+i.getContext().getPackageName()));
         boolean originalLogging=BuildVars.LOGS_ENABLED;
         BuildVars.LOGS_ENABLED=false;
         AtomicReference<LaunchActivity> hostRef=new AtomicReference<>();
@@ -191,6 +270,7 @@ public final class BananaLiveChatTest {
             TLMethod_auth_sendCode send=new TLMethod_auth_sendCode();
             send.phone_number=phone;send.api_id=BuildVars.APP_ID;send.api_hash=BuildVars.APP_HASH;
             send.settings=new TLGen_CodeSettings();
+            authAttempted=true; // before dispatch: timeout may still create an unbound session
             TLObject response=rpc(send,true);
             if(response instanceof TLGen_auth_SentCode_sentCodeSuccess) {
                 sessionAuthorized=true;fail("UNAVAILABLE: unexpected existing authorization, no content accessed");
@@ -198,7 +278,7 @@ public final class BananaLiveChatTest {
             assertTrue("UNAVAILABLE: reserved-number send-code unsupported",response instanceof TLGen_auth_SentCode_sentCode);
             TLGen_auth_SentCode_sentCode code=(TLGen_auth_SentCode_sentCode)response;
             assertTrue("Only documented deterministic 5-digit test code",code.type.length==5);
-            assertTrue(code.type instanceof TLGen_auth_SentCodeType_sentCodeTypeApp || code.type instanceof TLGen_auth_SentCodeType_sentCodeTypeSms);
+            assertTrue("UNAVAILABLE: only reserved-number SMS accepted; app codes may indicate existing authorization",code.type instanceof TLGen_auth_SentCodeType_sentCodeTypeSms);
             TLMethod_auth_signIn sign=new TLMethod_auth_signIn();
             sign.phone_number=phone;sign.phone_code_hash=code.phone_code_hash;sign.phone_code="22222";
             response=rpc(sign,true);
@@ -206,7 +286,7 @@ public final class BananaLiveChatTest {
                 sessionAuthorized=true;fail("UNAVAILABLE: randomized test-number collision; no content accessed");
             }
             assertTrue("UNAVAILABLE: new account ownership not established",response instanceof TLGen_auth_Authorization_authorizationSignUpRequired);
-            assertNull("Terms require an explicit interactive decision",((TLGen_auth_Authorization_authorizationSignUpRequired)response).terms_of_service);
+            assertTrue("Terms require an explicit interactive decision",((TLGen_auth_Authorization_authorizationSignUpRequired)response).terms_of_service==null);
             TLMethod_auth_signUp signup=new TLMethod_auth_signUp();
             signup.phone_number=phone;signup.phone_code_hash=code.phone_code_hash;
             signup.first_name="Banana";signup.last_name="Synthetic QA";
@@ -214,7 +294,7 @@ public final class BananaLiveChatTest {
             assertTrue("UNAVAILABLE: test signup rejected",response instanceof TLGen_auth_Authorization_authorization);
             sessionAuthorized=true;
             TLGen_User user=((TLGen_auth_Authorization_authorization)response).user;
-            assertNotNull(user);assertTrue(user.id>0);assertTrue("Returned identity must match randomized test number",phone.equals(user.phone));
+            assertNotNull(user);assertTrue(user.id>0 && user.self);assertTrue("Returned identity must match randomized test number",phone.equals(user.phone));
             self=user.id;guard();
             i.runOnMainSync(()->{
                 UserConfig config=UserConfig.getInstance(ACCOUNT);
@@ -245,7 +325,7 @@ public final class BananaLiveChatTest {
             await(()->composer.getRootWindowInsets()!=null&&composer.getRootWindowInsets().isVisible(WindowInsets.Type.ime()),"Real IME never visible");
             String text=PREFIX+" message";
             ui(()->composer.setFieldText(text));
-            shot("own-chat-keyboard");
+            shot("own-chat-keyboard",host,chat,composer,text,0);
             ui(()->{assertEquals(self,chat.getDialogId());composer.sendMessage();});
             TLRPC.Message original=ownHistory(text);
             stage("COMPOSER_SEND_ACK");
@@ -285,7 +365,7 @@ public final class BananaLiveChatTest {
             ui(()->{
                 composer.getEditField().clearFocus();AndroidUtilities.hideKeyboard(composer.getEditField());
             });
-            SystemClock.sleep(700);shot("own-chat-file-pin");
+            SystemClock.sleep(700);shot("own-chat-file-pin",host,chat,composer,null,document.id);
             stage("PIN_ACK");
             // A separate brand-new cache destination is required. Never claim a download
             // from a pre-existing uploaded copy. Only our acknowledged self document is used.
@@ -307,11 +387,19 @@ public final class BananaLiveChatTest {
             stage("FILE_DOWNLOAD_BYTES");
         } finally {
             try {
-                if(manager!=null && sessionAuthorized) {
+                if(manager!=null && authAttempted) {
                     firewall();assertTrue(manager.isTestBackend());
                     // No account delete, history deletion, other users or production logout.
-                    rpc(new TLMethod_auth_logOut(),!owned);
-                    stage("LOGOUT_ACK");
+                    try {
+                        TLObject logout=rpc(new TLMethod_auth_logOut(),!owned);
+                        if(sessionAuthorized) {
+                            assertTrue("Logout response not acknowledged",logout instanceof TLGen_auth_LoggedOut);
+                            stage("LOGOUT_ACK");
+                        }
+                    } catch(Exception | AssertionError e) {
+                        if(sessionAuthorized)throw e;
+                        // Provisional auth may have failed before session creation. No acknowledgement.
+                    }
                 }
             } finally {
                 if(manager!=null) {
