@@ -360,7 +360,7 @@ public final class BananaGlassPreviewView extends FrameLayout {
         if (width <= 0 || height <= 0) return;
         GlassSource wallpaper = glassWallpaperSource.getSource();
         if (wallpaper instanceof GlassSourceBitmap) {
-            ((GlassSourceBitmap) wallpaper).setParentSize(width, height, 0);
+            ((GlassSourceBitmap) wallpaper).setParentSize(width, height);
         }
         final long generation = glassWallpaperSource.getGenerationId();
         if (!glassWallpaperRenderNode.needUpdateDisplayList(width, height)

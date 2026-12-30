@@ -75,7 +75,7 @@ public class BananaGlassBackdropTest {
         Bitmap bitmap = Bitmap.createBitmap(4, 6, Bitmap.Config.ARGB_8888);
         try {
             bitmapSource.setBitmap(bitmap);
-            bitmapSource.setParentSize(40, 60, 0);
+            bitmapSource.setParentSize(40, 60);
             GlassSourceWrapped inner = new GlassSourceWrapped();
             inner.setSource(bitmapSource);
             GlassSourceWrapped outer = new GlassSourceWrapped();
@@ -86,12 +86,15 @@ public class BananaGlassBackdropTest {
             generation = changed(outer, generation);
             bitmapSource.getMatrix().postTranslate(3, 7);
             generation = changed(outer, generation);
-            bitmapSource.setParentSize(80, 60, 0);
+            bitmapSource.setParentSize(80, 60);
             generation = changed(outer, generation);
             Matrix replacement = new Matrix();
             replacement.setScale(2, 3);
             bitmapSource.setMatrix(replacement);
             generation = changed(outer, generation);
+            bitmapSource.setPlacement((bw, bh, w, h, matrix) -> matrix.setScale(2, 3));
+            generation = changed(outer, generation); // placement identity matters for every paint size
+            assertEquals(generation, outer.getGenerationId());
 
             GlassSourceColor from = new GlassSourceColor();
             from.setColor(Color.RED);

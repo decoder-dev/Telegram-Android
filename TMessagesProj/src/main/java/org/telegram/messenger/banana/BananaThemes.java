@@ -94,7 +94,7 @@ public final class BananaThemes {
                 Theme.key_chat_outReactionButtonBackground,
                 Theme.key_chat_outReactionButtonText,
                 Theme.key_chat_compact_outTranscribeButton,
-                Theme.key_chat_outSpokenWord);
+                Theme.key_chat_outSpokenWordBackground);
         putAll(colors, onAccent,
                 Theme.key_chat_inReactionButtonTextSelected,
                 Theme.key_chat_outReactionButtonTextSelected);

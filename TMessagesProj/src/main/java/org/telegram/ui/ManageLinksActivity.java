@@ -668,10 +668,10 @@ public class ManageLinksActivity extends BaseFragment implements NotificationCen
                 AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
                 builder.setTitle(getString(R.string.BananaRevokeAllInviteLinks));
                 builder.setPositiveButton(getString(R.string.RevokeLink), (dialogInterface2, i2) -> {
-                    ArrayList<TLGen_ExportedChatInvite_chatInviteExported> copy = new ArrayList<>(invites);
+                    ArrayList<TLGen_ExportedChatInvite> copy = new ArrayList<>(invites);
                     for (int i = 0; i < copy.size(); i++) {
-                        TLGen_ExportedChatInvite_chatInviteExported invite = copy.get(i);
-                        if (invite != null && !invite.revoked && !invite.permanent) {
+                        TLGen_ExportedChatInvite invite = copy.get(i);
+                        if (invite instanceof TLGen_ExportedChatInvite_chatInviteExported && !invite.revoked && !invite.permanent) {
                             revokeLink(invite);
                         }
                     }

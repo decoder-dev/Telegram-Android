@@ -193,7 +193,7 @@ public class AyuMessagesController {
         }
     }
 
-    private void processDeletedReactions(long fakeMessageId, TLGen_MessageReactions_messageReactions reactions) {
+    private void processDeletedReactions(long fakeMessageId, TLGen_MessageReactions reactions) {
         for (var reaction : reactions.results) {
             if (reaction.reaction instanceof TLRPC.TL_reactionEmpty) {
                 continue;

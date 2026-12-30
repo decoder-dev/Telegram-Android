@@ -77,6 +77,9 @@ public final class GlassSourceBitmap implements GlassSourcePaint {
     private int bitmapGenerationId;
     private boolean generationBitmapRecycled;
     private final Matrix generationMatrix = new Matrix();
+    private @Nullable Placement generationPlacement;
+    private long placementGenerationId;
+    private int generationParentWidth, generationParentHeight;
     private long generationId;
     private int parentWidth, parentHeight;
 
@@ -143,14 +146,27 @@ public final class GlassSourceBitmap implements GlassSourcePaint {
     public long getGenerationId() {
         final boolean recycled = bitmap != null && bitmap.isRecycled();
         final int contentGeneration = bitmap == null || recycled ? 0 : bitmap.getGenerationId();
+        final Matrix currentMatrix = recycled ? null : getMatrix();
+        final long currentPlacementGeneration = placement.getGenerationId();
         // A wallpaper bitmap can be redrawn in place, and callers can update the returned matrix.
         // Both changes must invalidate captures even when setBitmap receives the same object.
         if (bitmap != generationBitmap || contentGeneration != bitmapGenerationId
-                || recycled != generationBitmapRecycled || !bitmapMatrix.equals(generationMatrix)) {
+                || recycled != generationBitmapRecycled
+                || generationPlacement != placement || placementGenerationId != currentPlacementGeneration
+                || generationParentWidth != parentWidth || generationParentHeight != parentHeight
+                || (currentMatrix != null && !currentMatrix.equals(generationMatrix))) {
             generationBitmap = bitmap;
             bitmapGenerationId = contentGeneration;
             generationBitmapRecycled = recycled;
-            generationMatrix.set(bitmapMatrix);
+            generationPlacement = placement;
+            placementGenerationId = currentPlacementGeneration;
+            generationParentWidth = parentWidth;
+            generationParentHeight = parentHeight;
+            if (currentMatrix != null) {
+                generationMatrix.set(currentMatrix);
+            } else {
+                generationMatrix.reset();
+            }
             generationId++;
         }
         return generationId;
