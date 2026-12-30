@@ -20,6 +20,8 @@ public final class BananaValueCell extends TextDetailSettingsCell {
         super(context);
         this.resourcesProvider = resourcesProvider;
         setMultilineDetail(true);
+        getTextView().setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+        getValueTextView().setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
         for (TextView text : new TextView[]{getTextView(), getValueTextView()}) {
             text.setSingleLine(false);
             text.setMaxLines(Integer.MAX_VALUE);

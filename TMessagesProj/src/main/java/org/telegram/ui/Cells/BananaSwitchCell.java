@@ -16,6 +16,7 @@ import org.telegram.ui.Components.UniversalRecyclerView;
 public final class BananaSwitchCell extends TextCheckCell {
     public BananaSwitchCell(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context, resourcesProvider);
+        getTextView().setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
         getTextView().setSingleLine(false);
         getTextView().setMaxLines(Integer.MAX_VALUE);
         getTextView().setEllipsize(null);
