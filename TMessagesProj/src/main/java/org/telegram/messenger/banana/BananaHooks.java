@@ -154,7 +154,8 @@ public final class BananaHooks {
     }
 
     public static boolean snowEnabled(int account) {
-        return BananaConfig.get(account, BananaConfig.Option.SNOW_ENABLED);
+        return PowerSavingSnapshot.effectEnabled(BananaConfig.get(account, BananaConfig.Option.SNOW_ENABLED),
+                BananaConfig.get(account, BananaConfig.Option.ENHANCED_POWER_SAVING));
     }
 
     public static boolean bypassDownloadRestrictions(int account) {
@@ -801,11 +802,13 @@ public final class BananaHooks {
     }
 
     public static boolean avatarGlowEnabled(int account) {
-        return BananaConfig.get(account, BananaConfig.Option.AVATAR_GLOW_ENABLED);
+        return PowerSavingSnapshot.effectEnabled(BananaConfig.get(account, BananaConfig.Option.AVATAR_GLOW_ENABLED),
+                BananaConfig.get(account, BananaConfig.Option.ENHANCED_POWER_SAVING));
     }
 
     public static boolean reactionGlowEnabled(int account) {
-        return BananaConfig.get(account, BananaConfig.Option.REACTION_GLOW_ENABLED);
+        return PowerSavingSnapshot.effectEnabled(BananaConfig.get(account, BananaConfig.Option.REACTION_GLOW_ENABLED),
+                BananaConfig.get(account, BananaConfig.Option.ENHANCED_POWER_SAVING));
     }
 
     /** Suffix after an inserted @mention: ", " when COMMA_AFTER_MENTION is on. */

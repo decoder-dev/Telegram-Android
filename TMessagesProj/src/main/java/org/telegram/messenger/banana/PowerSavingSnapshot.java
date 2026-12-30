@@ -7,6 +7,7 @@ import org.telegram.messenger.LiteMode;
  * message effects, wallpaper motion and blur, remembering what was on to restore it exactly later.
  */
 public final class PowerSavingSnapshot {
+    public static boolean effectEnabled(boolean configured, boolean saving) { return configured && !saving; }
     public static final int MASK = LiteMode.FLAG_AUTOPLAY_VIDEOS | LiteMode.FLAG_AUTOPLAY_GIFS | LiteMode.FLAGS_ANIMATED_STICKERS
             | LiteMode.FLAGS_ANIMATED_EMOJI | LiteMode.FLAG_CHAT_BLUR | LiteMode.FLAG_CHAT_BACKGROUND | LiteMode.FLAG_PARTICLES;
     public static final int NONE = -1;

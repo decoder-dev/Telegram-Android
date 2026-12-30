@@ -10,7 +10,8 @@ import org.telegram.ui.Components.AnimatedEmojiDrawable;
 
 /**
  * Enhanced Power Saving: LiteMode is app-wide, so its snapshot is kept in the global settings. Turning
- * the switch off restores exactly what was on before, including snow and glow on that account.
+ * the switch off restores LiteMode's previous flags. Custom effects use a global runtime
+ * gate instead of rewriting account-specific preferences.
  */
 public final class BananaPowerSaving {
     private static final String LITE = "bananaEnhancedPowerSavingLite";
@@ -25,26 +26,14 @@ public final class BananaPowerSaving {
         if (enabled) {
             if (snapshot != PowerSavingSnapshot.NONE) return; // already on: keep the first snapshot
             int current = LiteMode.getValue(true);
-            int effects = PowerSavingSnapshot.packEffects(
-                    BananaConfig.get(account, BananaConfig.Option.SNOW_ENABLED),
-                    BananaConfig.get(account, BananaConfig.Option.AVATAR_GLOW_ENABLED),
-                    BananaConfig.get(account, BananaConfig.Option.REACTION_GLOW_ENABLED));
-            global.edit().putInt(LITE, current).putInt(EFFECTS, effects).putInt(ACCOUNT, account).apply();
+            global.edit().putInt(LITE, current).remove(EFFECTS).remove(ACCOUNT).apply();
             LiteMode.setAllFlags(PowerSavingSnapshot.liteWhenEnabled(current));
-            BananaConfig.set(account, BananaConfig.Option.SNOW_ENABLED, false);
-            BananaConfig.set(account, BananaConfig.Option.AVATAR_GLOW_ENABLED, false);
-            BananaConfig.set(account, BananaConfig.Option.REACTION_GLOW_ENABLED, false);
         } else {
             if (snapshot == PowerSavingSnapshot.NONE) return;
-            int effects = global.getInt(EFFECTS, 0);
-            // Snow and glow are per account: give them back to the account they were saved from.
-            int saved = global.getInt(ACCOUNT, account);
-            if (saved >= 0 && saved < org.telegram.messenger.UserConfig.MAX_ACCOUNT_COUNT) account = saved;
+            // Legacy snapshots recorded only a slot, never the owner. Restoring
+            // those effect bits could overwrite a different account's settings.
             LiteMode.setAllFlags(PowerSavingSnapshot.liteWhenDisabled(LiteMode.getValue(true), snapshot));
             global.edit().remove(LITE).remove(EFFECTS).remove(ACCOUNT).apply();
-            BananaConfig.set(account, BananaConfig.Option.SNOW_ENABLED, (effects & PowerSavingSnapshot.SNOW) != 0);
-            BananaConfig.set(account, BananaConfig.Option.AVATAR_GLOW_ENABLED, (effects & PowerSavingSnapshot.AVATAR_GLOW) != 0);
-            BananaConfig.set(account, BananaConfig.Option.REACTION_GLOW_ENABLED, (effects & PowerSavingSnapshot.REACTION_GLOW) != 0);
         }
         // setAllFlags only stores the value; what LiteMode's own screen does after a change.
         AndroidUtilities.runOnUIThread(() -> {

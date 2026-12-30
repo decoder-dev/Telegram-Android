@@ -29,4 +29,11 @@ public class PowerSavingSnapshotTest {
         assertTrue((packed & PowerSavingSnapshot.REACTION_GLOW) != 0);
         assertEquals(0, PowerSavingSnapshot.packEffects(false, false, false));
     }
+    @Test
+    public void globalSavingSuppressesButDoesNotChangeConfiguredEffects() {
+        assertTrue(PowerSavingSnapshot.effectEnabled(true, false));
+        assertFalse(PowerSavingSnapshot.effectEnabled(true, true));
+        assertFalse(PowerSavingSnapshot.effectEnabled(false, true));
+        assertFalse(PowerSavingSnapshot.effectEnabled(false, false));
+    }
 }
