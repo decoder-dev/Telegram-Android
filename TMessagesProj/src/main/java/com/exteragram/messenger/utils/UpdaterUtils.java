@@ -64,7 +64,7 @@ public class UpdaterUtils {
     // Download and verification state is owned by otaQueue. A later release check
     // must not mutate the file/version/digest of an earlier download.
     private static PendingDownload pendingDownload;
-    private static final class PendingDownload {
+    static final class PendingDownload {
         final long id;
         final Update update;
         final File file;
@@ -75,6 +75,10 @@ public class UpdaterUtils {
             this.update = update;
             this.file = file;
             this.automatic = automatic;
+        }
+
+        boolean isCompletionFor(long finishedId) {
+            return finishedId >= 0 && finishedId == id;
         }
     }
     private static final long updateCheckInterval = 24 * 3600000L;
@@ -241,10 +245,7 @@ public class UpdaterUtils {
         long bytes = selected.optLong("size", -1L);
         String digest = selected.optString("digest", "");
         String link = selected.optString("browser_download_url", "");
-        URL url = new URL(link);
-        if (!"https".equalsIgnoreCase(url.getProtocol())
-                || !("github.com".equalsIgnoreCase(url.getHost())
-                || "release-assets.githubusercontent.com".equalsIgnoreCase(url.getHost()))
+        if (!isSafeReleaseUrl(link)
                 || bytes <= 0 || bytes > 512L * 1024 * 1024
                 || !digest.matches("sha256:[a-fA-F0-9]{64}")) {
             return null;
@@ -425,6 +426,19 @@ public class UpdaterUtils {
         }
     }
 
+    static boolean matchesReleaseVersion(String actual, String expected) {
+        if (actual == null || expected == null) return false;
+        Matcher a = RELEASE_VERSION.matcher(actual), b = RELEASE_VERSION.matcher(expected);
+        if (!a.matches() || !b.matches()) return false;
+        try {
+            for (int i = 1; i <= 3; i++) {
+                if (Integer.parseInt(a.group(i)) != Integer.parseInt(b.group(i))) return false;
+            }
+            if (a.group(4) == null || b.group(4) == null) return a.group(4) == null && b.group(4) == null;
+            return Integer.parseInt(a.group(4)) == Integer.parseInt(b.group(4));
+        } catch (NumberFormatException overflow) { return false; }
+    }
+
     private static boolean verifyApk(File file, String expectedDigest, String expectedVersion, Context context) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -442,8 +456,8 @@ public class UpdaterUtils {
             if (!actual.toString().equalsIgnoreCase(expectedDigest)) return false;
             int signingFlags = Build.VERSION.SDK_INT >= 28 ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES : android.content.pm.PackageManager.GET_SIGNATURES;
             var info = context.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), signingFlags);
-            if (info == null || expectedVersion == null || info.versionName == null || !context.getPackageName().equals(info.packageName)
-                    || !RELEASE_VERSION.matcher(info.versionName).matches() || compareVersions(info.versionName, expectedVersion) != 0) return false;
+            if (info == null || !context.getPackageName().equals(info.packageName)
+                    || !matchesReleaseVersion(info.versionName, expectedVersion)) return false;
             var installed = context.getPackageManager().getPackageInfo(context.getPackageName(), signingFlags);
             android.content.pm.Signature[] candidateSigners = Build.VERSION.SDK_INT >= 28 && info.signingInfo != null ? info.signingInfo.getApkContentsSigners() : info.signatures;
             android.content.pm.Signature[] installedSigners = Build.VERSION.SDK_INT >= 28 && installed.signingInfo != null ? installed.signingInfo.getApkContentsSigners() : installed.signatures;
@@ -579,7 +593,7 @@ public class UpdaterUtils {
                 // A broadcast must not hash hundreds of megabytes on the main looper.
                 otaQueue.postRunnable(() -> {
                     PendingDownload download = pendingDownload;
-                    if (download == null || finishedId != download.id) return;
+                    if (download == null || !download.isCompletionFor(finishedId)) return;
                     int status = downloadStatus(app, finishedId);
                     if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return;
                     pendingDownload = null;
