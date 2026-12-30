@@ -2,6 +2,15 @@
 
 Notable BananaGram Android changes. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [13.4.6] — release candidate for verification
+
+- Verify update downloads off the UI thread, bind each download to its exact signed release, and prevent stale or duplicate completion from replacing the installer.
+- Cancel background update checks when Android revokes the job constraints, and use bounded streaming reads.
+- Recheck account ownership for queued translations, provider callbacks and encrypted session backup; prevent stale translation undo from replacing another chat's draft.
+- Suppress cosmetic effects globally in power saving without overwriting per-account preferences.
+- Respect Android system font scaling in custom settings cells.
+- Require exact-source native acceptance, device evidence, signing identity, version and APK integrity before stable publication. This entry does not attest that native acceptance has already passed.
+
 ## [13.4.6-rc.27]
 
 - Batch channel lookups during sync and reduce redundant chat redraws and glow allocations.
