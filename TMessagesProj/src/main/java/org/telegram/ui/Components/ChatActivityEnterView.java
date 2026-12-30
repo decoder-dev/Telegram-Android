@@ -9462,7 +9462,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     private void showRichButton(boolean show_) {
         final boolean dictating = dictation != null && dictation.isActive(); // [DICTATION] no expand button during voice-to-text
         final boolean show = !dictating && (richDraftActive || show_) && parentFragment != null && !parentFragment.isSecretChat() && editingMessageObject == null && MessagesController.getInstance(currentAccount).richEditorAvailable()
-                && (richDraftActive || !org.telegram.messenger.banana.BananaConfig.get(currentAccount, org.telegram.messenger.banana.BananaConfig.Option.HIDE_RICH_TEXT_EDITOR) && !isAgentModelBarShown());
+                && (richDraftActive || !org.telegram.messenger.banana.BananaConfig.get(currentAccount, org.telegram.messenger.banana.BananaConfig.Option.HIDE_RICH_TEXT_EDITOR)) && !isAgentModelBarShown();
 
         if (shownRichButton == show) return;
         shownRichButton = show;
@@ -11847,7 +11847,9 @@ public class ChatActivityEnterView extends FrameLayout implements
     private void updateAgentModelBar() {
         if (messageEditText == null || messageEditTextContainer == null) return;
         final AgentController controller = AgentController.getInstance(currentAccount);
-        if (dialog_id > 0 && controller.isAgentBot(dialog_id) && !controller.settingsLoaded) {
+        if (!org.telegram.messenger.banana.BananaConfig.get(currentAccount,
+                org.telegram.messenger.banana.BananaConfig.Option.HIDE_AI_FEATURES)
+                && dialog_id > 0 && controller.isAgentBot(dialog_id) && !controller.settingsLoaded) {
             controller.loadSettings(); // the kept ones are shown meanwhile
         }
         final boolean show = AgentModelBar.shouldShow(currentAccount, dialog_id);

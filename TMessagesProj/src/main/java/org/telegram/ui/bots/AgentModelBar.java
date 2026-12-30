@@ -145,6 +145,8 @@ public class AgentModelBar extends LinearLayout implements NotificationCenter.No
     }
 
     public static boolean shouldShow(int currentAccount, long dialogId) {
+        if (org.telegram.messenger.banana.BananaConfig.get(currentAccount,
+                org.telegram.messenger.banana.BananaConfig.Option.HIDE_AI_FEATURES)) return false;
         final AgentController controller = AgentController.getInstance(currentAccount);
         return dialogId > 0 && controller.isAgentBot(dialogId) && controller.settings != null && !TextUtils.isEmpty(controller.settings.active_provider);
     }

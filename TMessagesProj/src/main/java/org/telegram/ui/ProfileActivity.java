@@ -7674,11 +7674,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private boolean isAgentBot() {
-        return userId != 0 && getMessagesController().getAgentController().isAgentBot(userId);
+        return !org.telegram.messenger.banana.BananaConfig.get(currentAccount,
+                org.telegram.messenger.banana.BananaConfig.Option.HIDE_AI_FEATURES)
+                && userId != 0 && getMessagesController().getAgentController().isAgentBot(userId);
     }
 
     private void openAgentConnect(TLGen_agent_Provider provider) {
-        if (getContext() == null) return;
+        if (getContext() == null || !isAgentBot()) return;
         new AgentConnectSheet(getContext(), currentAccount, provider, providerId -> {
             final TLGen_agent_Provider connected = getMessagesController().getAgentController().getProvider(providerId);
             final TLGen_User bot = getMessagesController().getUser(userId);
