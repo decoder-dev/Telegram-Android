@@ -99,3 +99,63 @@ stack, composer and keyboard, reactions, media/voice, real download/cancel/
 completion, and network interactions are **not verified**. These remain explicit
 device acceptance work; no experimental changes to production lifecycle or
 private user data were made for a screenshot.
+
+### Separate opt-in real test DC acceptance (not ordinary offline CI)
+
+Primary protocol documentation: https://core.telegram.org/api/auth#test-accounts
+(reserved test-only `99966XYYYY` and exactly five repeated DC digits),
+https://core.telegram.org/method/auth.signUp and
+https://core.telegram.org/constructor/auth.authorizationSignUpRequired.
+The official Android implementation's exact source test branch of
+`ConnectionsManager::initDatacenters` lists 149.154.175.40,
+149.154.167.40, and 149.154.175.117 at TCP 443, distinct from production:
+https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/jni/tgnet/ConnectionsManager.cpp.
+The host runner checks these exact literals against the integrated audited
+upstream-derived C++ source before allowing them. IPv6 external traffic is
+denied rather than expanding the allowlist; all external DNS/DoH, forwarding,
+other TCP/UDP ports, proxy/CDN fallbacks and production addresses are denied.
+
+On a **new disposable rootable emulator only**, reviewed but not executed:
+
+```sh
+python3 scripts/run-test-network-chat.py --serial emulator-5554 \
+  --app /path/to/debug.apk --test /path/to/androidTest.apk \
+  --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" \
+  --output build/test-chat-evidence --explicit-test-network-only
+```
+
+The runner refuses preinstalled Telegram and non-debug APKs, installs a
+default-deny OUTPUT and FORWARD chain for both IPv4 and IPv6 before installing
+or launching any client, independently checks the rules immediately before
+launch, and leaves them locked even on failure. The instrumentation independently
+reads the guest root rules and checks native test backend before/after
+explicit RPCs and UI operations. No app traffic can reach non-test external
+addresses even if its background controllers attempt production calls.
+It uses one randomized test number, does not retry collisions, refuses signup
+when interactive terms are returned, binds local UserConfig only after a
+successful new-account signup with a matching returned phone and a nonzero
+user ID, disables contact sync, and confines direct RPCs to InputPeerSelf.
+An existing account authorization is logged out without ever binding its
+identity or fetching its content; no server-side account/history deletion.
+
+Required statuses are explicit instrumentation status messages, in exact order:
+new account, actual composer+IME send acknowledgement, text reply
+acknowledgement, own document upload acknowledgement (server document name and
+size), reply to the document, server pin acknowledgement and actual top panel,
+fresh-cache document bytes identical to synthetic upload, logout acknowledgement.
+For the download probe both source and cache must be absent first; if upload
+cache is still present or a separate download cannot be demonstrated, result is
+unavailable/failed, **not** a claimed successful download. Two fixed screenshots
+of the newly owned Saved Messages chat are pulled only when the entire test
+passes. No auth flow screenshots, raw logcat/instrumentation output, phone, auth
+codes or hashes are exported; only sanitized stage names and artifact digests.
+Finally force-stop and clear only the newly installed disposable package; destroy
+the emulator. Never restore production networking. Legacy standalone unguarded
+probe is retired. Existing offline native acceptance is unchanged.
+
+No live test DC contact, Android compile, instrumented execution, screenshot,
+authenticated signed upgrade or cancellation test has occurred on this checkout.
+Signed release migration requires its own separately reviewed, authorized
+signed-device test harness: debug instrumentation cannot establish continuity
+of a release-signed installed session. The existing signed upgrade test remains
+unsigned-account, signed-APK in-place smoke only.
