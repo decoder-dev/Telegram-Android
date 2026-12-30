@@ -98,6 +98,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu ${{ matrix.api >= 35 && 'lavapipe' || 'swiftshader' }} -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
           script: python3 scripts/run-android-smoke.py --serial emulator-5554 --voice-probe --expected-api ${{ matrix.api }} --expected-page-size 4096
+      - name: Verify exact-source offline UI evidence
+        run: python3 scripts/android_qa_evidence.py build/banana-smoke --commit "$GITHUB_SHA" --api ${{ matrix.api }}
       - name: Record emulator host diagnostics
         if: failure()
         run: |

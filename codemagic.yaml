@@ -88,6 +88,7 @@ workflows:
           checkpoint=$!
           trap 'kill "$checkpoint" "$pid" 2>/dev/null || true' EXIT
           python3 scripts/run-android-smoke.py --serial emulator-5554 --expected-api "$QA_API" --voice-probe 2>&1 | tee build/qa/smoke.log
+          python3 scripts/android_qa_evidence.py build/banana-smoke --commit "$(git rev-parse HEAD)" --api "$QA_API"
     artifacts:
       - build/qa/**
       - build/banana-smoke/**

@@ -3,8 +3,13 @@ name: Build BananaGram release APK
 on:
   workflow_dispatch:
     inputs:
+      publish_release:
+        description: 'Publish the verified artifact (otherwise build and upload for review only)'
+        type: boolean
+        required: false
+        default: false
       skip_checks:
-        description: 'Build and publish without running automated acceptance tests'
+        description: 'Build a prerelease without acceptance (never permitted for stable)'
         type: boolean
         required: false
         default: false
@@ -18,11 +23,33 @@ permissions:
   actions: read
 
 jobs:
+  release_policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Enforce version and stable release policy
+        env:
+          SKIP_CHECKS: ${{ inputs.skip_checks }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
+        run: |
+          version="$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)"
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            test "$SKIP_CHECKS" = false
+            # Stable artifacts must be independently reviewed before publication.
+            test "$PUBLISH_RELEASE" = false
+          else
+            printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$'
+          fi
   checks:
+    needs: release_policy
     if: ${{ !inputs.skip_checks && inputs.verified_run == '' }}
     uses: ./.github/workflows/android.yml
     secrets: inherit
   verified_checks:
+    needs: release_policy
     if: ${{ !inputs.skip_checks && inputs.verified_run != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -36,8 +63,8 @@ jobs:
           VERIFIED_RUN: ${{ inputs.verified_run }}
         run: python3 scripts/verify_android_ci.py --run "$VERIFIED_RUN" --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA"
   build:
-    needs: [checks, verified_checks]
-    if: always() && !cancelled() && (inputs.skip_checks || needs.checks.result == 'success' || needs.verified_checks.result == 'success')
+    needs: [release_policy, checks, verified_checks]
+    if: always() && !cancelled() && needs.release_policy.result == 'success' && (inputs.skip_checks || needs.checks.result == 'success' || needs.verified_checks.result == 'success')
     name: Signed BananaGram APK
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -148,8 +175,9 @@ jobs:
           version="$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)"
           cp "$apk" "build/release-output/BananaGram-${version}-release.apk"
           cp "$RUNNER_TEMP/bananagram-signature.txt" build/release-output/signature.txt
+          cp "$RUNNER_TEMP/bananagram-badging.txt" build/release-output/badging.txt
           cp TMessagesProj_AppStandalone/build/outputs/mapping/afatStandalone/mapping.txt build/release-output/mapping.txt
-          printf 'Version: %s\nCommit: %s\nPackage: org.telegram.messenger.web\n' "$version" "$GITHUB_SHA" > build/release-output/build-info.txt
+          printf 'Version: %s\nCommit: %s\nPackage: org.telegram.messenger.web\nVersionCode: %s\n' "$version" "$GITHUB_SHA" "$((base_code * 10 + 9))" > build/release-output/build-info.txt
           printf 'Automated acceptance tests skipped: %s\n' "$SKIP_CHECKS" >> build/release-output/build-info.txt
           (cd build/release-output && sha256sum ./*.apk > SHA256SUMS)
 
@@ -174,6 +202,7 @@ jobs:
           retention-days: 7
 
       - name: Publish signed prerelease for in-app updates
+        if: inputs.publish_release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -1,5 +1,5 @@
 import unittest
-from verify_android_ci import REQUIRED_JOBS, verify
+from verify_android_ci import REQUIRED_JOBS, REQUIRED_STEPS, verify
 
 
 class ReleaseCiTest(unittest.TestCase):
@@ -8,7 +8,9 @@ class ReleaseCiTest(unittest.TestCase):
                     path='.github/workflows/android.yml', status='completed', conclusion='success')
 
     def jobs(self):
-        return [dict(name=name, status='completed', conclusion='success') for name in REQUIRED_JOBS]
+        return [dict(name=name, status='completed', conclusion='success',
+                     steps=[dict(name=step, status='completed', conclusion='success') for step in REQUIRED_STEPS[name]])
+                for name in REQUIRED_JOBS]
 
     def test_accepts_only_exact_source_with_all_android_versions(self):
         verify(self.run_data(), self.jobs(), 'decoder-dev/Telegram-Android', 'a' * 40)
@@ -22,6 +24,15 @@ class ReleaseCiTest(unittest.TestCase):
     def test_diagnostic_only_and_skipped_tests_cannot_authorize_release(self):
         for jobs in ([], [dict(name='Read previous Android failure reports', status='completed', conclusion='success')],
                      [dict(job, conclusion='skipped') for job in self.jobs()]):
+            with self.assertRaises(ValueError): verify(self.run_data(), jobs, 'decoder-dev/Telegram-Android', 'a' * 40)
+
+    def test_skipped_evidence_or_credentials_do_not_authorize_release(self):
+        for name in ("Verify configured API credentials", "Verify exact-source offline UI evidence"):
+            jobs = self.jobs()
+            for job in jobs:
+                for step in job["steps"]:
+                    if step["name"] == name:
+                        step["conclusion"] = "skipped"
             with self.assertRaises(ValueError): verify(self.run_data(), jobs, 'decoder-dev/Telegram-Android', 'a' * 40)
 
     def test_failed_or_incomplete_matrix_never_authorizes_release(self):

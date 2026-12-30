@@ -2,6 +2,7 @@
 """Run the unregistered-client smoke suite on an explicitly selected emulator."""
 import argparse
 import io
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -26,6 +27,8 @@ adb = shutil.which('adb')
 if not adb:
     parser.error('Add Android SDK platform-tools to PATH')
 root = Path(__file__).resolve().parents[1]
+if args.output_dir.exists() and any(args.output_dir.iterdir()):
+    parser.error("Use an empty --output-dir; stale QA evidence is not admissible")
 args.output_dir.mkdir(parents=True, exist_ok=True)
 
 
@@ -109,6 +112,17 @@ if len(app_apks) != 1:
 if len(test_apks) != 1:
     candidates = ', '.join(str(path.relative_to(root)) for path in test_apks) or 'none found'
     raise SystemExit(f'Expected exactly one standalone instrumentation APK under build dirs ({build_roots}); found: {candidates}')
+def file_sha256(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+provenance = {
+    "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip(),
+    "app_sha256": file_sha256(app_apks[0]),
+    "test_sha256": file_sha256(test_apks[0]),
+}
+(args.output_dir / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
+
 def install(apk):
     # Slow emulator images can drop the streamed install ("Failure calling service package:
     # Broken pipe") while system_server is still settling. Wait for the package service and retry.
@@ -156,7 +170,7 @@ def shell_or_app(*command, timeout=60):
 def clear_screens():
     cleared, output = shell_or_app('rm', '-rf', SCREENS)
     if not cleared:
-        print(f'Could not remove old screenshots, continuing: {output.decode(errors="replace").strip()}')
+        raise SystemExit(f'Could not remove old screenshots: {output.decode(errors="replace").strip()}')
 
 
 def pull_screens():

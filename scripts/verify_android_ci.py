@@ -10,6 +10,17 @@ REQUIRED_JOBS = {'Android compilation and policy tests'} | {
 }
 
 
+REQUIRED_STEPS = {
+    "Android compilation and policy tests": {
+        "Check private credential loader", "Verify configured API credentials",
+        "Compile and test Android application code", "Compile the minified standalone build (R8)",
+    },
+    **{f"Android {api} APK and UI checks": {"Build development APK and instrumentation",
+        "Check a fresh emulator without signing in", "Verify exact-source offline UI evidence"}
+        for api in (33, 34, 35, 36)},
+}
+
+
 def verify(run, jobs, repository, commit):
     if run.get('head_sha') != commit:
         raise ValueError('CI source commit differs from release commit')
@@ -23,6 +34,15 @@ def verify(run, jobs, repository, commit):
     missing = REQUIRED_JOBS - completed
     if missing:
         raise ValueError('Required acceptance jobs are missing: ' + ', '.join(sorted(missing)))
+    for name in REQUIRED_JOBS:
+        matching = [job for job in jobs if job.get('name') == name and job.get('conclusion') == 'success']
+        if len(matching) != 1:
+            raise ValueError('Ambiguous acceptance job: ' + name)
+        passed_steps = {step['name'] for step in matching[0].get('steps', [])
+                        if step.get('status') == 'completed' and step.get('conclusion') == 'success'}
+        omitted = REQUIRED_STEPS[name] - passed_steps
+        if omitted:
+            raise ValueError('Required steps missing from ' + name + ': ' + ', '.join(sorted(omitted)))
 
 
 def main():
@@ -41,11 +61,11 @@ def main():
     base = f'repos/{args.repository}/actions/runs/{args.run}'
     try:
         run = api(base)
-        jobs = api(base + '/jobs?per_page=100')['jobs']
+        jobs = api(base + f'/attempts/{run["run_attempt"]}/jobs?per_page=100')['jobs']
         verify(run, jobs, args.repository, args.commit)
     except (ValueError, KeyError) as failure:
         raise SystemExit(str(failure))
-    print(f'Android 13–17 acceptance verified: run {args.run}, commit {args.commit}')
+    print(f'Android 13–16 acceptance verified: run {args.run}, commit {args.commit}')
 
 
 if __name__ == '__main__':
