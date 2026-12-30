@@ -9,6 +9,8 @@ import org.telegram.messenger.banana.FilterStore;
 import org.telegram.messenger.banana.MessageFilters;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tlgen.*;
+import org.telegram.ui.Cells.Messages.ChatItemType;
+import org.telegram.ui.Cells.ChatMessageCell;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
@@ -98,7 +100,8 @@ public class FilterRulesTest {
                     java.lang.reflect.Field end = adapter[0].getClass().getDeclaredField("messagesEndRow"); end.setAccessible(true); end.setInt(adapter[0], 1);
                 } catch (Exception error) { throw new AssertionError(error); }
                 int type = adapter[0].getItemViewType(0);
-                assertNotEquals("Native chat hook must replace the message row", filtered.contentType, type);
+                assertEquals("Synthetic text must have native message content", ChatItemType.MESSAGE, filtered.contentType);
+                assertNotEquals("Native chat hook must replace the message row", ChatItemType.of(filtered).viewType(), type);
                 androidx.recyclerview.widget.RecyclerView.ViewHolder holder = adapter[0].onCreateViewHolder(new android.widget.FrameLayout(InstrumentationRegistry.getInstrumentation().getTargetContext()), type);
                 assertTrue(holder.itemView instanceof org.telegram.ui.Cells.FilteredMessageCell);
                 adapter[0].onBindViewHolder(holder, 0);
@@ -118,7 +121,15 @@ public class FilterRulesTest {
             awaitVerdict(0, edit, MessageFilters.Verdict.VISIBLE);
             InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
                 chat[0].messages.set(0, edit);
-                assertEquals("Edited text must regain its native message row", edit.contentType, adapter[0].getItemViewType(0));
+                assertEquals("Edited text must retain native message content", ChatItemType.MESSAGE, edit.contentType);
+                int nativeType = adapter[0].getItemViewType(0);
+                // RecyclerView exposes integer view types; MessageObject.contentType is now
+                // the generated upstream row enum, so comparing those objects is invalid.
+                assertEquals("Edited text must regain its native message row", ChatItemType.of(edit).viewType(), nativeType);
+                assertEquals(ChatItemType.MESSAGE, ChatItemType.of(nativeType));
+                androidx.recyclerview.widget.RecyclerView.ViewHolder visibleHolder = adapter[0].onCreateViewHolder(
+                        new android.widget.FrameLayout(InstrumentationRegistry.getInstrumentation().getTargetContext()), nativeType);
+                assertTrue("Edited text must create a real native message cell", visibleHolder.itemView instanceof ChatMessageCell);
             });
             assertEquals(MessageFilters.Verdict.HIDDEN, verdict(0, filtered));
             InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> stores[0].setEnabled(false));
