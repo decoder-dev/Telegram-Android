@@ -251,6 +251,9 @@ jobs:
 
   signed_upgrade:
     needs: build
+    # Optional upstream acceptance branches are skipped by design. Do not let
+    # the implicit success() check propagate their skips past the successful build.
+    if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
     name: Signed in-place upgrade from 13.4.6
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -284,7 +287,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
           script: python3 scripts/signed_upgrade_smoke.py --old build/upgrade-input/previous/BananaGram-13.4.6-release.apk --new build/upgrade-input/new --tools "$ANDROID_HOME/build-tools/36.0.0" --commit "$GITHUB_SHA" --version "$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)" --code "$(( $(sed -n 's/^APP_VERSION_CODE=//p' gradle.properties) * 10 + 9 ))" --api 33 --output build/signed-upgrade
       - name: Upload signed upgrade evidence
         if: always()
@@ -298,7 +301,7 @@ jobs:
   publish_prerelease:
     name: Publish verified prerelease
     needs: [build, signed_upgrade]
-    if: inputs.publish_release
+    if: ${{ always() && !cancelled() && inputs.publish_release && needs.build.result == 'success' && needs.signed_upgrade.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
