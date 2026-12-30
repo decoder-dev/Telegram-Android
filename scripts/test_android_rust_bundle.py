@@ -24,7 +24,8 @@ class RustBundleEvidenceTest(unittest.TestCase):
             "header_sha256": bundle.sha(self.folder / "mtproto_engine.h"),
         }
         self.metadata = dict(self.expected, archive_sha256=bundle.sha(self.folder / "libtgrust.a"),
-                             source_record_sha256=bundle.sha(self.folder / "source.txt"), resolver_symbol=True)
+                             source_record_sha256=bundle.sha(self.folder / "source.txt"), resolver_symbol=True,
+                             compiler_cache={"mode": "disabled", "key": "", "fresh_final_archive": True})
         self.patch = patch.object(bundle, "expected", return_value=self.expected)
         self.patch.start()
         self.write_metadata(self.metadata)
@@ -54,6 +55,18 @@ class RustBundleEvidenceTest(unittest.TestCase):
                 path.write_bytes(before + b"tampered")
                 bundle.validate_files(self.folder, self.abi)
             path.write_bytes(before)
+
+    def test_compiler_cache_is_not_cached_final_archive(self):
+        modes = ({"mode":"hit","key":"d"*64,"fresh_final_archive":True},
+                 {"mode":"miss","key":"d"*64,"fresh_final_archive":True})
+        for mode in modes:
+            self.write_metadata(dict(self.metadata, compiler_cache=mode))
+            self.assertIn(bundle.ENGINE_PIN[:12], bundle.validate_files(self.folder, self.abi))
+        for invalid in (None, {"mode":"hit","key":"d"*64,"fresh_final_archive":False},
+                        {"mode":"hit","key":"bad","fresh_final_archive":True}):
+            self.write_metadata(dict(self.metadata, compiler_cache=invalid))
+            with self.assertRaises(ValueError):
+                bundle.validate_files(self.folder, self.abi)
 
     def test_rejects_missing_archive(self):
         (self.folder / "libtgrust.a").unlink()

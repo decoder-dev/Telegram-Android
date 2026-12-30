@@ -42,6 +42,8 @@ jobs:
         run: python3 scripts/android_rust_cache.py key --abi '${{ matrix.abi }}' --ndk "$ANDROID_SDK_ROOT/ndk/27.2.12479018"
       - name: Restore locked Rust dependency archives
         id: rust_registry
+        continue-on-error: true
+        timeout-minutes: 4
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cargo/registry/cache
@@ -51,6 +53,8 @@ jobs:
         run: rm -rf -- "$HOME/.cargo/registry/cache"
       - name: Restore exact Rust compiler intermediates
         id: rust_target
+        continue-on-error: true
+        timeout-minutes: 4
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: build/banana-rust-target/${{ matrix.abi }}
@@ -82,12 +86,16 @@ jobs:
         run: python3 scripts/android_rust_cache.py prepare-save --abi '${{ matrix.abi }}'
       - name: Save exact Rust compiler intermediates from trusted run
         if: steps.rust_save.outputs.target == 'true' && steps.rust_target.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 4
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: build/banana-rust-target/${{ matrix.abi }}
           key: ${{ steps.rust_target.outputs.cache-primary-key }}
       - name: Save locked Rust dependency archives from trusted run
         if: matrix.abi == 'x86_64' && steps.rust_save.outputs.registry == 'true' && steps.rust_registry.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 4
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cargo/registry/cache

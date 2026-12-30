@@ -71,3 +71,31 @@ available. An optional `RemoteFilterNetworkProbe` accepts
 with `-e class org.telegram.banana.RemoteFilterNetworkProbe`. It requires a fresh
 emulator with no signed-in accounts, fetches only an allowlisted public JSON
 source and never applies its contents. Do not use a real account for this probe.
+
+### Bounded CI compiler/dependency caches
+
+GitHub Android acceptance caches locked public Gradle downloads and wrapper
+distributions, not project classes, APKs, signing material, or Gradle task
+outputs. The Java job saves at most 1536 MiB. The native C/C++ compiler launcher
+scrubs API/signing environment variables, uses content-checked ccache with a
+512 MiB limit per debug/release cache, and falls back to regular compilation if
+ccache is unavailable. JNI CMake receives only native build options, not Java
+BuildConfig credentials. Release task-output caching is disabled.
+
+The four Rust jobs restore exact-input Cargo compiler intermediates keyed by ABI,
+tracked JNI tree (including dependency locks and gitlinks), pinned compiler and
+NDK tool fingerprints, build scripts and flags. They exclude final
+`libtgrust*.a` and `tgrust.o` from cached intermediates, then always run locked
+Cargo compilation, relink the archive, verify the resolver symbol and ABI header,
+and generate the **current commit's** artifact manifest. x86_64 host tests still
+execute. Cargo registry archives are capped at 256 MiB; each intermediate cache
+is capped at 1280 MiB and omitted if larger. No old ABI artifact or old commit
+evidence substitutes for the current build.
+
+Cache writes are limited to trusted repository main push/manual runs and
+explicitly dispatched `banana-upstream-13.5.0` runs; PRs cannot save these caches.
+Exact keys and bounded sizes reduce accidental stale reuse and repository quota
+pressure. First builds remain cold; repeated builds can reuse downloaded
+dependencies and compiler intermediates, but native UI, JVM, R8, signing and
+signed-upgrade checks always run. Warm-run timings must be measured in CI;
+these changes do not claim a measured speedup yet.

@@ -96,13 +96,12 @@ def validate_files(folder, abi):
         if manifest.get(key) != value:
             raise ValueError(f"Wrong {key} for {abi}")
     cache = manifest.get("compiler_cache")
-    if cache is not None:
-        if (not isinstance(cache, dict) or set(cache) != {"mode", "key", "fresh_final_archive"}
+    if (not isinstance(cache, dict) or set(cache) != {"mode", "key", "fresh_final_archive"}
                 or cache["fresh_final_archive"] is not True
                 or cache["mode"] not in ("hit", "miss", "disabled")
                 or (cache["mode"] == "disabled" and cache["key"] != "")
                 or (cache["mode"] != "disabled" and not re.fullmatch(r"[0-9a-f]{64}", str(cache["key"])))):
-            raise ValueError("Invalid Rust compiler cache provenance")
+        raise ValueError("Invalid Rust compiler cache provenance")
     if manifest.get("archive_sha256") != sha(folder / "libtgrust.a"):
         raise ValueError(f"Archive digest mismatch for {abi}")
     if manifest.get("header_sha256") != sha(folder / "mtproto_engine.h"):
