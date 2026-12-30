@@ -61,33 +61,32 @@ public class UpdaterUtils {
     public static final DispatchQueue otaQueue = new DispatchQueue("otaQueue");
 
     private static final String RELEASES_URI = "https://api.github.com/repos/decoder-dev/Telegram-Android/releases?per_page=20";
-    private static String downloadURL = null;
-    private static String releaseDigest = null;
-    public static String version, changelog, size, uploadDate;
-    public static File otaPath, versionPath, apkFile;
+    // Download and verification state is owned by otaQueue. A later release check
+    // must not mutate the file/version/digest of an earlier download.
+    private static PendingDownload pendingDownload;
+    private static final class PendingDownload {
+        final long id;
+        final Update update;
+        final File file;
+        final boolean automatic;
 
-    private static long downloadId = -1L;
+        PendingDownload(long id, Update update, File file, boolean automatic) {
+            this.id = id;
+            this.update = update;
+            this.file = file;
+            this.automatic = automatic;
+        }
+    }
     private static final long updateCheckInterval = 24 * 3600000L;
     private static final Pattern RELEASE_VERSION = Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:-rc\\.(\\d+))?$", Pattern.CASE_INSENSITIVE);
 
-    private static boolean updateDownloaded;
     private static boolean receiverRegistered;
-    private static boolean checkingForUpdates;
-    private static boolean automaticDownload;
+    private static final java.util.concurrent.atomic.AtomicBoolean checkingForUpdates = new java.util.concurrent.atomic.AtomicBoolean();
 
-    public static void checkDirs() {
-        otaPath = new File(ApplicationLoader.applicationContext.getExternalFilesDir(null), "ota");
-        if (version != null) {
-            versionPath = new File(otaPath, version);
-            apkFile = new File(versionPath, "update.apk");
-            try {
-                if (!versionPath.exists())
-                    versionPath.mkdirs();
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-            updateDownloaded = apkFile.exists();
-        }
+    private static File otaDirectory(Context context) {
+        File external = context.getExternalFilesDir(null);
+        // DownloadManager's app-specific external destination may be unavailable.
+        return external == null ? null : new File(external, "ota");
     }
 
     public static void checkUpdates(BaseFragment fragment, boolean manual) {
@@ -127,15 +126,15 @@ public class UpdaterUtils {
     private static void checkUpdates(BaseFragment fragment, boolean manual, OnUpdateNotFound onUpdateNotFound,
             OnUpdateFound onUpdateFound, OnUpdateError onUpdateError, long minInterval, Runnable onFinished) {
         long now = System.currentTimeMillis();
-        if (BuildVars.PM_BUILD || checkingForUpdates
+        if (BuildVars.PM_BUILD
                 || (!manual && now - ExteraConfig.lastUpdateCheckTime < minInterval)
-                || (!manual && now - ExteraConfig.updateScheduleTimestamp < 60 * 60 * 1000L)) {
+                || (!manual && now - ExteraConfig.updateScheduleTimestamp < 60 * 60 * 1000L)
+                || !checkingForUpdates.compareAndSet(false, true)) {
             if (onFinished != null) onFinished.run();
             return;
         }
 
-        checkingForUpdates = true;
-        otaQueue.postRunnable(() -> {
+        boolean queued = otaQueue.postRunnable(() -> {
             HttpURLConnection connection = null;
             try {
                 connection = (HttpURLConnection) new URI(RELEASES_URI).toURL().openConnection();
@@ -162,20 +161,13 @@ public class UpdaterUtils {
                 Update update = findUpdate(new JSONArray(textBuilder.toString()));
                 ExteraConfig.editor.putLong("lastUpdateCheckTime", ExteraConfig.lastUpdateCheckTime = System.currentTimeMillis()).apply();
                 if (update != null) {
-                    version = update.version;
-                    changelog = update.changelog;
-                    size = update.size;
-                    downloadURL = update.downloadURL;
-                    releaseDigest = update.digest;
-                    uploadDate = update.uploadDate;
-                    checkDirs();
                     if (fragment == null && !manual) {
                         // Background check: nothing on screen would show the sheet.
                         org.telegram.messenger.banana.UpdateNotifier.notifyAvailable(update.version);
                     }
                     if (!manual && ExteraConfig.autoDownloadUpdates) {
-                        downloadApk(ApplicationLoader.applicationContext, update.downloadURL,
-                                "BananaGram " + update.version, update.digest, true);
+                        downloadApkOnQueue(ApplicationLoader.applicationContext, update,
+                                "BananaGram " + update.version, true);
                     } else if (fragment != null) {
                         AndroidUtilities.runOnUIThread(() -> {
                             (new UpdaterBottomSheet(fragment.getContext(), fragment, true, update)).show();
@@ -195,10 +187,14 @@ public class UpdaterUtils {
                 }
             } finally {
                 if (connection != null) connection.disconnect();
-                checkingForUpdates = false;
+                checkingForUpdates.set(false);
                 if (onFinished != null) onFinished.run();
             }
         }, 200);
+        if (!queued) {
+            checkingForUpdates.set(false);
+            if (onFinished != null) onFinished.run();
+        }
     }
 
     private static Update findUpdate(JSONArray releases) throws Exception {
@@ -289,26 +285,28 @@ public class UpdaterUtils {
         }
     }
 
-    public static void downloadApk(Context context, String link, String title) {
-        downloadApk(context, link, title, releaseDigest, false);
+    public static void downloadApk(Context context, Update update, String title) {
+        if (context == null) return;
+        Context app = context.getApplicationContext();
+        otaQueue.postRunnable(() -> downloadApkOnQueue(app, update, title, false));
     }
 
-    public static void installApk(Context context, String path) {
-        installApk(context, path, releaseDigest);
-    }
-
-    private static synchronized void downloadApk(Context context, String link, String title, String digest, boolean automatic) {
-        if (context == null || version == null || digest == null || downloadInProgress(context)) return;
-        checkDirs();
-        if (updateDownloaded) {
-            if (automatic) return;
-            installApk(context, apkFile.getAbsolutePath(), digest);
-            // installApk clears the flag and deletes the file when it fails verification; download it again.
-            if (updateDownloaded) return;
+    private static void downloadApkOnQueue(Context context, Update update, String title, boolean automatic) {
+        if (context == null || update == null || !update.isNew() || update.digest == null
+                || !isSafeReleaseUrl(update.downloadURL) || downloadInProgress(context)) return;
+        File directory = otaDirectory(context);
+        if (directory == null) return;
+        File file = new File(new File(directory, update.version), "update.apk");
+        if (file.isFile()) {
+            // A completed file may be reused only after checking this exact release.
+            if (verifyApk(file, update.digest, update.version, context)) {
+                if (!automatic) requestVerifiedInstall(context, file);
+                return;
+            }
+            if (!file.delete()) return;
         }
-        if (!isSafeReleaseUrl(link)) return;
         try {
-            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(link));
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(update.downloadURL));
             if (automatic) {
                 request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI);
                 request.setAllowedOverMetered(false);
@@ -318,15 +316,13 @@ public class UpdaterUtils {
             }
             request.setTitle(title);
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setDestinationInExternalFilesDir(context, "ota/" + version, "update.apk");
+            request.setDestinationInExternalFilesDir(context, "ota/" + update.version, "update.apk");
             DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
             if (manager == null) return;
-            automaticDownload = automatic;
-            releaseDigest = digest;
-            downloadId = manager.enqueue(request);
-            registerReceiverOnce(context.getApplicationContext());
+            registerReceiverOnce(context);
+            pendingDownload = new PendingDownload(manager.enqueue(request), update, file, automatic);
         } catch (Exception e) {
-            downloadId = -1L;
+            pendingDownload = null;
             FileLog.e(e);
         }
     }
@@ -336,7 +332,7 @@ public class UpdaterUtils {
      * never hears them. Exporting is safe: the id is checked against DownloadManager and the APK's
      * digest, package, version and signers are verified before any install prompt.
      */
-    private static synchronized void registerReceiverOnce(Context applicationContext) {
+    private static void registerReceiverOnce(Context applicationContext) {
         if (receiverRegistered) return;
         IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
         filter.addAction(DownloadManager.ACTION_NOTIFICATION_CLICKED);
@@ -350,32 +346,34 @@ public class UpdaterUtils {
 
     /** A missed completion broadcast must not leave the updater stuck until the app restarts. */
     private static boolean downloadInProgress(Context context) {
-        if (downloadId == -1L) return false;
+        if (pendingDownload == null) return false;
+        int status = downloadStatus(context, pendingDownload.id);
+        if (status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING
+                || status == DownloadManager.STATUS_PAUSED) return true;
+        pendingDownload = null;
+        return false;
+    }
+
+    private static int downloadStatus(Context context, long id) {
         DownloadManager manager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
         if (manager != null) {
-            try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(downloadId))) {
+            try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
                 if (cursor != null && cursor.moveToFirst()) {
-                    int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
-                    if (status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING
-                            || status == DownloadManager.STATUS_PAUSED) {
-                        return true;
-                    }
+                    return cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
                 }
             } catch (Exception e) {
                 FileLog.e(e);
             }
         }
-        downloadId = -1L;
-        return false;
+        return -1;
     }
 
-    private static void installApk(Context context, String path, String digest) {
-        var file = new File(path);
-        if (context == null || !file.isFile() || digest == null || !verifyApk(file, digest, context)) {
-            if (file.exists()) file.delete();
-            updateDownloaded = false;
-            return;
-        }
+    private static void requestVerifiedInstall(Context context, File file) {
+        AndroidUtilities.runOnUIThread(() -> showVerifiedInstall(context, file));
+    }
+
+    private static void showVerifiedInstall(Context context, File file) {
+        if (!file.isFile()) return;
         var install = new Intent(Intent.ACTION_VIEW);
         Uri fileUri;
         if (Build.VERSION.SDK_INT >= 24) {
@@ -423,7 +421,7 @@ public class UpdaterUtils {
         }
     }
 
-    private static boolean verifyApk(File file, String expectedDigest, Context context) {
+    private static boolean verifyApk(File file, String expectedDigest, String expectedVersion, Context context) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             try (var input = new java.io.FileInputStream(file)) {
@@ -440,8 +438,8 @@ public class UpdaterUtils {
             if (!actual.toString().equalsIgnoreCase(expectedDigest)) return false;
             int signingFlags = Build.VERSION.SDK_INT >= 28 ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES : android.content.pm.PackageManager.GET_SIGNATURES;
             var info = context.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), signingFlags);
-            if (info == null || version == null || info.versionName == null || !context.getPackageName().equals(info.packageName)
-                    || compareVersions(info.versionName, version) != 0) return false;
+            if (info == null || expectedVersion == null || info.versionName == null || !context.getPackageName().equals(info.packageName)
+                    || !RELEASE_VERSION.matcher(info.versionName).matches() || compareVersions(info.versionName, expectedVersion) != 0) return false;
             var installed = context.getPackageManager().getPackageInfo(context.getPackageName(), signingFlags);
             android.content.pm.Signature[] candidateSigners = Build.VERSION.SDK_INT >= 28 && info.signingInfo != null ? info.signingInfo.getApkContentsSigners() : info.signatures;
             android.content.pm.Signature[] installedSigners = Build.VERSION.SDK_INT >= 28 && installed.signingInfo != null ? installed.signingInfo.getApkContentsSigners() : installed.signatures;
@@ -462,8 +460,8 @@ public class UpdaterUtils {
     }
 
     public static String getOtaDirSize() {
-        checkDirs();
-        return AndroidUtilities.formatFileSize(Utilities.getDirSize(otaPath.getAbsolutePath(), 5, true), true, false);
+        File directory = otaDirectory(ApplicationLoader.applicationContext);
+        return AndroidUtilities.formatFileSize(directory == null ? 0 : Utilities.getDirSize(directory.getAbsolutePath(), 5, true), true, false);
     }
 
     public static String getInstalledApkType() {
@@ -493,8 +491,13 @@ public class UpdaterUtils {
     }
 
     public static void cleanOtaDir() {
-        checkDirs();
-        cleanFolder(otaPath);
+        otaQueue.postRunnable(() -> {
+            Context context = ApplicationLoader.applicationContext;
+            // Never remove (or race verification of) an in-flight APK.
+            if (downloadInProgress(context)) return;
+            File directory = otaDirectory(context);
+            if (directory != null) cleanFolder(directory);
+        });
     }
 
     public static void cleanFolder(File folder) {
@@ -567,31 +570,21 @@ public class UpdaterUtils {
             String action = intent.getAction();
             if (DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(action)) {
                 long finishedId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
-                if (finishedId != downloadId) return;
-                DownloadManager downloadManager = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
-                DownloadManager.Query query = new DownloadManager.Query();
-                query.setFilterById(finishedId);
-                Cursor cursor = downloadManager.query(query);
-                try {
-                    if (cursor != null && cursor.moveToFirst()) {
-                        int columnIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
-                        int status = cursor.getInt(columnIndex);
-                        downloadId = -1L;
-                        if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                            updateDownloaded = apkFile != null && apkFile.isFile()
-                                    && verifyApk(apkFile, releaseDigest, context);
-                            if (!updateDownloaded) {
-                                if (apkFile != null) apkFile.delete();
-                            } else if (!automaticDownload) {
-                                installApk(context, apkFile.getAbsolutePath(), releaseDigest);
-                            }
-                        } else {
-                            updateDownloaded = false;
-                        }
+                if (finishedId < 0) return;
+                Context app = context.getApplicationContext();
+                // A broadcast must not hash hundreds of megabytes on the main looper.
+                otaQueue.postRunnable(() -> {
+                    PendingDownload download = pendingDownload;
+                    if (download == null || finishedId != download.id) return;
+                    int status = downloadStatus(app, finishedId);
+                    if (status != DownloadManager.STATUS_SUCCESSFUL && status != DownloadManager.STATUS_FAILED) return;
+                    pendingDownload = null;
+                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                        boolean valid = verifyApk(download.file, download.update.digest, download.update.version, app);
+                        if (!valid) download.file.delete();
+                        else if (!download.automatic) requestVerifiedInstall(app, download.file);
                     }
-                } finally {
-                    if (cursor != null) cursor.close();
-                }
+                });
             } else if (DownloadManager.ACTION_NOTIFICATION_CLICKED.equals(action)) {
                 try {
                     Intent viewDownloadIntent = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS);
