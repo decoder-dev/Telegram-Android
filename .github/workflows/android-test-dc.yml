@@ -1,0 +1,185 @@
+name: Explicit official Telegram TEST DC QA
+
+# Never called by push, pull_request, release, or the ordinary offline matrix.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type TEST-DC-ONLY to opt in to synthetic test-network messaging'
+        type: string
+        required: true
+      reviewed_commit:
+        description: 'Full independently reviewed source SHA (must equal dispatched SHA)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: banana-explicit-test-dc
+  cancel-in-progress: false
+
+jobs:
+  policy:
+    name: Require explicit authorized exact-source test network opt-in
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Refuse any non-manual or non-reviewed source
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+        run: |
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$CONFIRMATION" = TEST-DC-ONLY
+          test "$REVIEWED_COMMIT" = "$GITHUB_SHA"
+          printf '%s' "$REVIEWED_COMMIT" | grep -Eq '^[0-9a-f]{40}$'
+
+  rust_bundle:
+    needs: policy
+    uses: ./.github/workflows/android-rust-bundle.yml
+
+  live_test:
+    name: Disposable official TEST DC own-chat native integration
+    needs: [policy, rust_bundle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Download exact-source x86_64 resolver bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: banana-rust-bundle-x86_64-${{ github.sha }}
+          path: build/banana-rust-artifacts/banana-rust-bundle-x86_64-${{ github.sha }}
+      - name: Verify and install the exact-source resolver bundle
+        run: python3 scripts/android_rust_bundle.py restore --input build/banana-rust-artifacts --abi x86_64
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: ''
+      - name: Install pinned build tools
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Verify offline guard and evidence contracts
+        run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
+      - name: Build exact debug APK and instrumentation without recording secrets
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -n "$TELEGRAM_API_ID" && test -n "$TELEGRAM_API_HASH"
+          private_log="$(mktemp "$RUNNER_TEMP/banana-live-build-XXXXXX")"
+          chmod 600 "$private_log"
+          trap 'rm -f "$private_log"' EXIT
+          if ! python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.workers.max=2 -Pandroid.injected.build.abi=x86_64 :TMessagesProj:verifyBananaReleaseCredentials :TMessagesProj_AppStandalone:assembleAfatDebug :TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest >"$private_log" 2>&1; then
+            echo 'Debug/instrumentation compilation failed; no live test performed.'
+            exit 1
+          fi
+          echo 'Exact debug and instrumentation compilation succeeded.'
+      - name: Attest debug APK, test APK and actual restored ABI
+        run: python3 scripts/live_test_dc_evidence.py prepare --commit "$GITHUB_SHA" --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" --input build/test-dc-input --output build/test-dc-build-proof
+      - name: Enable dedicated emulator acceleration
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/banana-live-test-avd"
+          printf "ANDROID_AVD_HOME=%s\n" "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+      - name: Run strictly locked fresh emulator on official TEST DC only
+        id: live
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          avd-name: banana-live-test-disposable
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -wipe-data -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
+          script: python3 scripts/run-test-network-chat.py --serial emulator-5554 --app build/test-dc-input/app.apk --test build/test-dc-input/test.apk --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" --output build/test-dc-run --explicit-test-network-only
+      - name: Destroy disposable guest without unlocking its network
+        id: destroy
+        if: always()
+        run: |
+          set -euo pipefail
+          # The pinned emulator action terminates its guest; verify teardown, never flush rules.
+          adb devices >/dev/null
+          if adb devices | grep -q '^emulator-5554[[:space:]]'; then
+            adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+          fi
+          for attempt in $(seq 1 30); do
+            if ! adb devices | grep -q '^emulator-5554[[:space:]]' && ! pgrep -f '(^|/)qemu-system-[^ ]+' >/dev/null; then break; fi
+            sleep 2
+          done
+          adb devices >/dev/null
+          if adb devices | grep -q '^emulator-5554[[:space:]]' || pgrep -f '(^|/)qemu-system-[^ ]+' >/dev/null; then
+            echo 'Disposable emulator teardown not verified.'
+            exit 1
+          fi
+          avd_home="${ANDROID_AVD_HOME:-$RUNNER_TEMP/banana-live-test-avd}"
+          test "$avd_home" = "$RUNNER_TEMP/banana-live-test-avd"
+          rm -rf -- "$avd_home"
+      - name: Verify and sanitize exact-source eight-stage acceptance evidence
+        if: always()
+        env:
+          GUEST_DESTROYED: ${{ steps.destroy.outcome }}
+          LIVE_OUTCOME: ${{ steps.live.outcome }}
+        run: |
+          mkdir -p build/test-dc-evidence
+          if test -f build/test-dc-build-proof/build-provenance.json; then
+            cp build/test-dc-build-proof/build-provenance.json build/test-dc-evidence/
+          fi
+          for file in live-chat-evidence.json own-chat-keyboard.png own-chat-file-pin.png; do
+            if test -f "build/test-dc-run/$file"; then cp "build/test-dc-run/$file" build/test-dc-evidence/; fi
+          done
+          python3 scripts/live_test_dc_evidence.py finalize --commit "$GITHUB_SHA" --output build/test-dc-evidence --guest-destroyed "${GUEST_DESTROYED:-skipped}" --run-outcome "${LIVE_OUTCOME:-skipped}"
+      - name: Upload sanitized exact-source outcome only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: banana-test-dc-evidence-${{ github.sha }}
+          path: |
+            build/test-dc-evidence/live-chat-evidence.json
+            build/test-dc-evidence/build-provenance.json
+            build/test-dc-evidence/own-chat-keyboard.png
+            build/test-dc-evidence/own-chat-file-pin.png
+          if-no-files-found: error
+          retention-days: 7
+
+  unavailable:
+    name: Record skipped live test after native prerequisite failure
+    needs: [policy, rust_bundle, live_test]
+    if: always() && needs.policy.result == 'success' && needs.live_test.result == 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Record exact-source unavailable outcome (no emulator started)
+        run: |
+          mkdir -p build/test-dc-evidence
+          python3 - <<'PYCODE'
+          import json, os, pathlib
+          pathlib.Path("build/test-dc-evidence/live-chat-evidence.json").write_text(json.dumps({
+              "commit":os.environ["GITHUB_SHA"],"result":"unavailable_or_failed",
+              "observed_stages":[],"build_verified":False,"guest_destroyed":False,
+              "reason":"native prerequisite unavailable; no live guest started"
+          },indent=2)+"\n")
+          PYCODE
+      - name: Upload sanitized unavailable outcome only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: banana-test-dc-evidence-${{ github.sha }}
+          path: build/test-dc-evidence/live-chat-evidence.json
+          if-no-files-found: error
+          retention-days: 7

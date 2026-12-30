@@ -51,26 +51,48 @@ The checks workflow does not publish an APK. `release.yml` waits for the checks,
 keys, Firebase configuration and store distribution credentials. The upstream
 sample signing key must be replaced before distributing a BananaGram release.
 
-## Optional test-server capability probe
+## Explicit official test-network QA (separate manual workflow)
 
-`BananaTestServerProbe` is excluded from the normal smoke class list. It requires
-`banana_test_server=YES`, a debug emulator, an empty account slot and a native
-test-backend check before every RPC. It uses a single reserved test phone, never
-initializes a user account, never sends messages, and resets its local auth key
-and backend afterwards. Do not use real phone numbers or OTPs in this probe.
+The old `BananaTestServerProbe` / `banana_test_server=YES` is retired: it
+cannot establish guest network isolation and must not be invoked. Offline
+acceptance and the signed APK upgrade smoke remain separate and unsigned-account.
 
-The local 2026-10-26 probe reached `auth.sendCode`, but its deterministic
-`auth.signIn` was rejected with `PHONE_CODE_INVALID`. This is an external
-capability result, not successful Ghost/history protocol acceptance. A dedicated
-working test-server account is still needed for those integration checks.
+The separately reviewed `.github/workflows/android-test-dc.yml` has only
+`workflow_dispatch`, never push, PR, release or reusable automatic triggers.
+Dispatch **only after explicit authorization for the official Telegram TEST
+environment** and independent source review. Supply `confirmation=TEST-DC-ONLY`
+and `reviewed_commit=<full exact SHA>` on the ref with that SHA. A mismatch
+fails before building or starting an emulator. The workflow restores the pinned
+exact-source Rust bundle, compiles x86_64 debug and instrumentation APKs,
+attests actual APK/ABI digests, and starts a new API33 rootable disposable
+emulator. The guard requires provably direct test DC routes, no accounts,
+third-party apps, proxies, VPN, adb redirections or unknown host/guest NAT
+redirects; it locks IPv4/IPv6 and forwarding **before installing the app**.
+If any guard is unavailable it stops; never relax it or retry against
+production.
 
+The test creates at most one new reserved-number identity and accesses only
+its own Saved Messages, with synthetic text/file/IME/reply/pin/download
+checks. Existing-number collisions are logged out unopened, not reused.
+Actual eight-stage result and two synthetic chat screenshots are exported only
+on complete success and verified teardown; failed/unavailable status is
+sanitized, no raw device logs or auth/identity values. The emulator is
+destroyed without restoring its network. The artifact
+`banana-test-dc-evidence-<SHA>` is independently checked against exact APK
+and Rust bundle digests. A green offline matrix is not proof of live test DC
+success; this workflow is not a release workflow and cannot publish anything.
+See [dialog-signature-acceptance.md](dialog-signature-acceptance.md) for the
+strict guard, local invocation, exact stages and limitations. Real authenticated
+signed-upgrade/session continuity is **not** proved by this debug harness.
+
+### Separate optional public filter-source capability probe
 
 The deterministic emulator suite never depends on a third-party paste being
 available. An optional `RemoteFilterNetworkProbe` accepts
 `-e banana_filter_source_probe YES -e banana_public_filter_source <raw-HTTPS-URL>`
 with `-e class org.telegram.banana.RemoteFilterNetworkProbe`. It requires a fresh
 emulator with no signed-in accounts, fetches only an allowlisted public JSON
-source and never applies its contents. Do not use a real account for this probe.
+source and never applies its contents. Do not use a real account for this probe. Never invoke it in the locked official test-DC harness.
 
 ### Bounded CI compiler/dependency caches
 

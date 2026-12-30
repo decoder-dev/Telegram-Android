@@ -114,7 +114,7 @@ The host runner checks these exact literals against the integrated audited
 upstream-derived C++ source before allowing them. All IPv6 and loopback socket egress are denied; all DNS/DoH, forwarding,
 other TCP/UDP ports, proxy/CDN fallbacks and production addresses are denied.
 
-On a **new disposable rootable emulator only**, reviewed but not executed:
+The separate manual workflow `.github/workflows/android-test-dc.yml` requires the exact reviewed source SHA and explicit `TEST-DC-ONLY` confirmation; it never runs on push/PR/release. It builds and attests the exact API33/x86_64 test APKs and restored ABI 6 archive, then destroys the dedicated emulator before exporting a final sanitized outcome. The finalizer independently checks all eight statuses, exact build/live hashes, device ABI/API/page size and PNG checksums. Local invocation on a **new disposable rootable API33 x86_64 emulator only**, reviewed but not executed:
 
 ```sh
 python3 scripts/run-test-network-chat.py --serial emulator-5554 \

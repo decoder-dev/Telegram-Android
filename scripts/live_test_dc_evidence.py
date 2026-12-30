@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Prepare and independently verify minimally exported, exact-source live test DC evidence."""
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import struct
+import zipfile
+from pathlib import Path
+from android_qa_evidence import png_ok
+
+ROOT=Path(__file__).resolve().parents[1]
+PACKAGE="org.telegram.messenger.web"
+STAGES=("NEW_TEST_ACCOUNT","COMPOSER_SEND_ACK","REPLY_ACK","FILE_UPLOAD_ACK","FILE_REPLY_ACK","PIN_ACK","FILE_DOWNLOAD_BYTES","LOGOUT_ACK")
+SHOTS=("own-chat-keyboard.png","own-chat-file-pin.png")
+BUILD="build-provenance.json"
+LIVE="live-chat-evidence.json"
+
+
+def require(condition,message):
+    if not condition:raise ValueError(message)
+
+
+def digest(path):
+    with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+
+
+def is_sha(value,length):
+    return isinstance(value,str) and re.fullmatch(rf"[0-9a-f]{{{length}}}",value) is not None
+
+
+def png_screen_ok(path):
+    if not png_ok(path):return False
+    with path.open('rb') as f:
+        header=f.read(24)
+    if len(header)!=24:return False
+    width,height=struct.unpack('>II',header[16:24])
+    return min(width,height)>=240 and max(width,height)>=400
+
+
+def apk_metadata(path,aapt,package,app):
+    meta=subprocess.check_output([str(aapt),"dump","badging",str(path)],text=True)
+    require(f"package: name='{package}'" in meta,"Unexpected package")
+    with zipfile.ZipFile(path) as z:
+        names=z.namelist()
+        require(len(names)==len(set(names)) and z.testzip() is None,"Invalid APK ZIP")
+        native={n.split("/")[1] for n in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so",n)}
+        if app:
+            require("application-debuggable" in meta,"Not a debug APK")
+            require(native=={"x86_64"} and any(re.fullmatch(r"lib/x86_64/libtmessages[^/]*\.so",n) for n in names),
+                    "Expected actual x86_64-only Telegram native APK")
+        else:
+            require(f"targetPackage='{PACKAGE}'" in meta and "androidx.test.runner.AndroidJUnitRunner" in meta,
+                    "Wrong test runner/target package")
+            require(native<= {"x86_64"},"Wrong instrumentation ABI")
+    return digest(path)
+
+
+def prepare(a):
+    require(subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()==a.commit,"Wrong checkout")
+    paths=sorted((ROOT/"TMessagesProj_AppStandalone/build").rglob("*.apk"))
+    apps=[p for p in paths if "androidtest" not in str(p).lower()]
+    tests=[p for p in paths if "androidtest" in str(p).lower()]
+    require(len(apps)==len(tests)==1,"Expected exactly one app and one test APK")
+    app_hash=apk_metadata(apps[0],a.aapt,PACKAGE,True)
+    test_hash=apk_metadata(tests[0],a.aapt,PACKAGE+".test",False)
+    bundle=ROOT/"build/banana-rust-artifacts"/f"banana-rust-bundle-x86_64-{a.commit}"/"manifest.json"
+    native=ROOT/"TMessagesProj/jni/prebuild/lib/x86_64/libtgrust.a"
+    attestation=json.loads(bundle.read_text())
+    native_hash=digest(native)
+    require(attestation.get("source_commit")==a.commit and attestation.get("abi")=="x86_64" and
+            attestation.get("engine_abi")==6 and attestation.get("archive_sha256")==native_hash,
+            "Wrong restored exact-source Rust ABI bundle")
+    a.input.mkdir(parents=True,exist_ok=False)
+    (a.input/"app.apk").symlink_to(apps[0].resolve())
+    (a.input/"test.apk").symlink_to(tests[0].resolve())
+    a.output.mkdir(parents=True,exist_ok=True)
+    (a.output/BUILD).write_text(json.dumps({"commit":a.commit,"package":PACKAGE,"debug":True,
+        "abi":"x86_64","app_sha256":app_hash,"test_sha256":test_hash,"rust_archive_sha256":native_hash,
+        "rust_manifest_sha256":digest(bundle)},indent=2)+"\n")
+
+
+def finalize(output,commit,guest_destroyed,job_passed):
+    output.mkdir(parents=True,exist_ok=True)
+    build={}
+    live={}
+    try:
+        build=json.loads((output/BUILD).read_text())
+        live=json.loads((output/LIVE).read_text())
+    except (ValueError,OSError):pass
+    if not isinstance(build,dict):build={}
+    if not isinstance(live,dict):live={}
+    valid_build=(build.get("commit")==commit and build.get("package")==PACKAGE and build.get("debug") is True and
+                 build.get("abi")=="x86_64" and all(is_sha(build.get(k),64) for k in
+                 ("app_sha256","test_sha256","rust_archive_sha256","rust_manifest_sha256")))
+    stages=live.get("observed_stages")
+    valid_prefix=isinstance(stages,list) and stages==list(STAGES[:len(stages)])
+    stages=stages if valid_prefix else []
+    valid_live=(valid_build and live.get("commit")==commit and live.get("result")=="success"
+                and valid_prefix and stages==list(STAGES) and live.get("expected_stages")==list(STAGES)
+                and live.get("device")=={"api":33,"abi":"x86_64","page_size":4096}
+                and live.get("app_sha256")==build.get("app_sha256") and live.get("test_sha256")==build.get("test_sha256"))
+    shots=live.get("screenshots",{})
+    valid_shots=(isinstance(shots,dict) and set(shots)==set(SHOTS) and
+                 all(is_sha(shots.get(n),64) and (output/n).is_file() and png_screen_ok(output/n) and
+                     shots[n]==digest(output/n) for n in SHOTS))
+    passed=bool(valid_live and valid_shots and guest_destroyed and job_passed)
+    # Export a fixed field whitelist; never propagate unknown fields or raw logs.
+    clean={"commit":commit,"result":"success" if passed else "unavailable_or_failed",
+           "expected_stages":list(STAGES),"observed_stages":stages if valid_build else [],
+           "guest_destroyed":bool(guest_destroyed),"build_verified":bool(valid_build)}
+    if valid_build:
+        for k in ("app_sha256","test_sha256","rust_archive_sha256","rust_manifest_sha256"):
+            clean[k]=build[k]
+        (output/BUILD).write_text(json.dumps({k:build[k] for k in
+           ("commit","package","debug","abi","app_sha256","test_sha256","rust_archive_sha256","rust_manifest_sha256")},indent=2)+"\n")
+    else:(output/BUILD).unlink(missing_ok=True)
+    if live.get("device")=={"api":33,"abi":"x86_64","page_size":4096}:clean["device"]=live["device"]
+    if passed:clean["screenshots"]={n:shots[n] for n in SHOTS}
+    else:
+        for n in SHOTS:(output/n).unlink(missing_ok=True)
+    (output/LIVE).write_text(json.dumps(clean,indent=2)+"\n")
+    return passed
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    sub=p.add_subparsers(dest="mode",required=True)
+    pre=sub.add_parser("prepare")
+    pre.add_argument("--aapt",required=True,type=Path);pre.add_argument("--input",required=True,type=Path)
+    fin=sub.add_parser("finalize")
+    fin.add_argument("--guest-destroyed",choices=("success","failure","skipped","cancelled"),required=True)
+    fin.add_argument("--run-outcome",choices=("success","failure","skipped","cancelled"),required=True)
+    for q in (pre,fin):
+        q.add_argument("--commit",required=True);q.add_argument("--output",required=True,type=Path)
+    a=p.parse_args()
+    require(is_sha(a.commit,40),"full commit SHA required")
+    if a.mode=="prepare":prepare(a)
+    else:require(finalize(a.output,a.commit,a.guest_destroyed=="success",a.run_outcome=="success"),
+                 "Live QA unavailable or failed; sanitized evidence recorded")
+
+
+if __name__=="__main__":
+    try:main()
+    except (ValueError,OSError,subprocess.SubprocessError,zipfile.BadZipFile):
+        raise SystemExit("Exact-source live QA evidence unavailable or failed")

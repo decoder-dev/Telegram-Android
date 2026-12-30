@@ -56,6 +56,9 @@ def main():
     try:
         lock(a.serial,ROOT/"TMessagesProj/jni/tgnet/ConnectionsManager.cpp")
         locked=True
+        device={"api":adb_shell(a.serial,"getprop","ro.build.version.sdk"),"abi":adb_shell(a.serial,"getprop","ro.product.cpu.abi"),"page_size":adb_shell(a.serial,"getconf","PAGE_SIZE")}
+        require(device=={"api":"33","abi":"x86_64","page_size":"4096"},"Wrong dedicated test emulator API/ABI/page size")
+        manifest["device"]={"api":33,"abi":"x86_64","page_size":4096}
         require(TEST_PACKAGE not in adb_shell(a.serial,"pm","list","packages"),"test APK already installed")
         # All guest egress now restricted to the three official test DC TCP endpoints.
         for apk, allowed in ((a.app,(PACKAGE,)),(a.test,(PACKAGE,TEST_PACKAGE))):
