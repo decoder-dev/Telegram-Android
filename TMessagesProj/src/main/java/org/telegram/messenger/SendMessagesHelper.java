@@ -7986,15 +7986,19 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (req instanceof TLRPC.TL_messages_sendMedia) {
             TLRPC.TL_messages_sendMedia r = (TLRPC.TL_messages_sendMedia) req;
             r.schedule_date = org.telegram.messenger.banana.GhostPolicy.refreshSchedule(r.schedule_date, now, true);
+            r.flags = TLObject.setFlag(r.flags, TLObject.FLAG_10, r.schedule_date != 0);
         } else if (req instanceof TLMethod_messages_sendMultiMedia) {
             TLMethod_messages_sendMultiMedia r = (TLMethod_messages_sendMultiMedia) req;
             r.schedule_date = org.telegram.messenger.banana.GhostPolicy.refreshSchedule(r.schedule_date, now, true);
+            r.flags = TLObject.setFlag(r.flags, TLObject.FLAG_10, r.schedule_date != 0);
         } else if (req instanceof TLRPC.TL_messages_sendMessage) {
             TLRPC.TL_messages_sendMessage r = (TLRPC.TL_messages_sendMessage) req;
             r.schedule_date = org.telegram.messenger.banana.GhostPolicy.refreshSchedule(r.schedule_date, now, true);
+            r.flags = TLObject.setFlag(r.flags, TLObject.FLAG_10, r.schedule_date != 0);
         } else if (req instanceof TLMethod_messages_forwardMessages) {
             TLMethod_messages_forwardMessages r = (TLMethod_messages_forwardMessages) req;
             r.schedule_date = org.telegram.messenger.banana.GhostPolicy.refreshSchedule(r.schedule_date, now, true);
+            r.flags = TLObject.setFlag(r.flags, TLObject.FLAG_10, r.schedule_date != 0);
         }
     }
 

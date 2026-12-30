@@ -2,6 +2,13 @@
 
 Notable BananaGram Android changes. Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [13.5.0] — upstream integration candidate; native acceptance pending
+
+- Integrate the official 13.5.0 source, layer 239 protocol generator, database 188 migration, native Rust transport and pinned security/build dependencies.
+- Preserve BananaGram appearance, account-scoped privacy, Ghost mode, archive/history, message filters, voice changes, local session backup, Android accessibility and upgrade signing identity.
+- Adapt Ghost reply types and schedule flags to the actual new schema; protect the new agent/provider credential UI and keep the existing hide-AI preference.
+- Retain stable release 13.4.6 until the new candidate passes exact-source full native QA, upgrade and signed artifact checks. This entry is not an attestation of native or live-account behavior.
+
 ## [13.4.6] — release candidate for verification
 
 - Verify update downloads off the UI thread, bind each download to its exact signed release, and prevent stale or duplicate completion from replacing the installer.
