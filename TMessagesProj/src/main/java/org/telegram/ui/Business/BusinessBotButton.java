@@ -5,7 +5,9 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.content.Context;
 import android.graphics.PorterDuff;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -42,6 +44,7 @@ public class BusinessBotButton extends FrameLayout {
     private final ClickableAnimatedTextView pauseButton;
     private final ImageView menuView;
     private boolean paused;
+    private final int preferredActionWidth;
 
     private long dialogId;
     private long botId;
@@ -84,16 +87,23 @@ public class BusinessBotButton extends FrameLayout {
         subtitleView.setEllipsizeByGradient(true);
         textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 17));
 
-        addView(textLayout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 52, 0, 49, 0));
+        addView(textLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 52, 0, 49, 0));
 
-        pauseButton = new ClickableAnimatedTextView(context);
+        pauseButton = new ClickableAnimatedTextView(context) {
+            private final Rect fullTarget = new Rect();
+            @Override
+            public Rect getClickBounds() {
+                fullTarget.set(0, 0, getWidth(), getHeight());
+                return fullTarget;
+            }
+        };
         pauseButton.getDrawable().setHacks(true, true, true);
         pauseButton.setAnimationProperties(.75f, 0, 350, CubicBezierInterpolator.EASE_OUT_QUINT);
         pauseButton.setScaleProperty(.9f);
         pauseButton.setTypeface(AndroidUtilities.bold());
         ThemeBind.selectorBackground(pauseButton, Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
         pauseButton.setTextSize(dp(14));
-        pauseButton.setGravity(Gravity.RIGHT);
+        pauseButton.setGravity(Gravity.CENTER);
         ThemeBind.textColor(pauseButton, Theme.key_chat_topPanelTitle, resourcesProvider);
         pauseButton.setPadding(dp(13), 0, dp(13), 0);
         pauseButton.setOnClickListener(v -> {
@@ -116,7 +126,6 @@ public class BusinessBotButton extends FrameLayout {
             req.paused = paused;
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
         });
-        pauseButton.setOnWidthUpdatedListener(this::updateTextRightPadding);
         pauseButton.setText(LocaleController.getString(paused ? R.string.BizBotStart : R.string.BizBotStop));
         // Reserve the localized width of both states to keep rows steady while switching.
         Paint actionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -124,8 +133,8 @@ public class BusinessBotButton extends FrameLayout {
         actionPaint.setTextSize(dp(14));
         float actionWidthPixels = Math.max(actionPaint.measureText(LocaleController.getString(R.string.BizBotStart)),
                 actionPaint.measureText(LocaleController.getString(R.string.BizBotStop))) + dp(26);
-        float actionWidthDp = Math.max(64, actionWidthPixels / AndroidUtilities.density);
-        addView(pauseButton, LayoutHelper.createFrame((int) Math.ceil(actionWidthDp), 48, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, 48, 0));
+        preferredActionWidth = Math.max(dp(64), (int) Math.ceil(actionWidthPixels));
+        addView(pauseButton, LayoutHelper.createFrame(64, 48, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, 48, 0));
 
         menuView = new ImageView(context);
         menuView.setScaleType(ImageView.ScaleType.CENTER);
@@ -162,16 +171,43 @@ public class BusinessBotButton extends FrameLayout {
 
     private float leftMargin;
     public void setLeftMargin(float leftMargin) {
-        this.leftMargin = leftMargin;
-        avatarView.setTranslationX(leftMargin);
-        textLayout.setTranslationX(leftMargin);
-        updateTextRightPadding();
+        if (this.leftMargin != leftMargin) {
+            this.leftMargin = leftMargin;
+            requestLayout();
+        }
     }
 
-    private void updateTextRightPadding() {
-        final float padding = this.leftMargin + pauseButton.getPaddingLeft() + pauseButton.getDrawable().getCurrentWidth() + pauseButton.getPaddingRight() + dp(12);
-        titleView.setRightPadding(padding);
-        subtitleView.setRightPadding(padding);
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        final int width = MeasureSpec.getSize(widthMeasureSpec);
+        final boolean rtl = LocaleController.isRTL;
+        final int start = rtl ? Gravity.RIGHT : Gravity.LEFT;
+        final int end = rtl ? Gravity.LEFT : Gravity.RIGHT;
+        final BusinessBotLayout slots = BusinessBotLayout.calculate(width, preferredActionWidth,
+                dp(48), dp(52), dp(56), dp(8), (int) leftMargin);
+
+        // Measure disjoint sibling views, instead of fading text under an invisible hit area.
+        FrameLayout.LayoutParams action = (FrameLayout.LayoutParams) pauseButton.getLayoutParams();
+        action.width = slots.actionWidth;
+        action.gravity = Gravity.CENTER_VERTICAL | end;
+        action.leftMargin = rtl ? dp(48) : 0;
+        action.rightMargin = rtl ? 0 : dp(48);
+        FrameLayout.LayoutParams menu = (FrameLayout.LayoutParams) menuView.getLayoutParams();
+        menu.gravity = Gravity.CENTER_VERTICAL | end;
+        FrameLayout.LayoutParams text = (FrameLayout.LayoutParams) textLayout.getLayoutParams();
+        text.gravity = Gravity.CENTER_VERTICAL | start;
+        text.leftMargin = rtl ? slots.textEnd : slots.textStart;
+        text.rightMargin = rtl ? slots.textStart : slots.textEnd;
+        FrameLayout.LayoutParams avatar = (FrameLayout.LayoutParams) avatarView.getLayoutParams();
+        avatar.gravity = Gravity.CENTER_VERTICAL | start;
+        avatar.leftMargin = rtl ? 0 : dp(10) + slots.avatarInset;
+        avatar.rightMargin = rtl ? dp(10) + slots.avatarInset : 0;
+        // In exceptionally tiny split-screen widths, omit the decorative avatar before
+        // overlapping an action target. The full bot labels remain accessible.
+        avatarView.setVisibility(slots.textStart >= dp(52) ? View.VISIBLE : View.INVISIBLE);
+        titleView.setGravity(start);
+        subtitleView.setGravity(start);
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
     public void set(

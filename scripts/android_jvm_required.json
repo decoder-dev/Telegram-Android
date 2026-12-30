@@ -354,6 +354,11 @@
     "username",
     "users"
   ],
+  "org.telegram.ui.Business.BusinessBotLayoutTest": [
+    "longLocalizedLabelsReserveStableDisjointSlots",
+    "narrowWidthsAndLargeLabelsPreserveBothTouchTargets",
+    "requestedInsetClampsInsteadOfOverlappingTrailingActions"
+  ],
   "org.telegram.ui.Components.MessageStyleContrastTest": [
     "alreadyReadableThemeRolesRemainUnchanged",
     "headingAndHelpUseMinimalReadableAdjustment",

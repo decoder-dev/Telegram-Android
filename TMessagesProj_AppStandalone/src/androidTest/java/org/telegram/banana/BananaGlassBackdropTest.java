@@ -40,6 +40,18 @@ import static org.junit.Assert.*;
 
 public class BananaGlassBackdropTest {
     @Test
+    public void documentAccessibilityTypeUsesOriginalExtensionOrMimeFallback() throws Exception {
+        Class<?> provider = Class.forName("org.telegram.ui.Cells.ChatMessageAccessibilityNodeProvider");
+        Method method = provider.getDeclaredMethod("getDocumentAccessibilityType",
+                org.telegram.tgnet.TLRPC.Document.class, String.class);
+        method.setAccessible(true);
+        org.telegram.tgnet.TLRPC.TL_document unnamed = new org.telegram.tgnet.TLRPC.TL_document();
+        unnamed.mime_type = "application/pdf";
+        assertEquals("APPLICATION/PDF", method.invoke(null, unnamed, ""));
+        assertEquals("APK", method.invoke(null, unnamed, "example.apk"));
+    }
+
+    @Test
     public void documentMetadataStaysOneLineAndWithinTransferReserve() throws Exception {
         Method method = ChatMessageCell.class.getDeclaredMethod("createDocumentInfoLayout",
                 String.class, String.class, android.text.TextPaint.class, int.class);

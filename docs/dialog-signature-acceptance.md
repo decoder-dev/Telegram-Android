@@ -58,3 +58,14 @@ available.
   start/stop text actually fits localized narrow widths, the menu and pinned
   controls do not overlap, the pin animation doesn't cross the text, and
   TalkBack reads the filename and download state.
+
+### Independent review follow-up
+
+Business-bot text now occupies a measured sibling slot, rather than relying
+on right-padding derived from animated label width. The stable preferred action
+width is capped for narrow rows; the action and menu retain distinct 48dp targets
+where the row can physically accommodate two targets. Both reading directions
+mirror the same slots; narrow layout cannot render text beneath the hit areas.
+The original filename and MIME fallback remain available to accessibility.
+JVM geometry regression includes large localized widths and constrained
+widths, while the native accessibility regression checks type fallback.

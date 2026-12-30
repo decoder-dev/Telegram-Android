@@ -58,6 +58,17 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
         this.cell = cell;
     }
 
+    private static String getDocumentAccessibilityType(TLRPC.Document document, String fileName) {
+        if (!TextUtils.isEmpty(fileName)) {
+            int dot = fileName.lastIndexOf('.');
+            if (dot >= 0 && dot < fileName.length() - 1) {
+                return fileName.substring(dot + 1).toUpperCase(Locale.ROOT);
+            }
+        }
+        // Unnamed documents still have a MIME type; retain an accessible type description.
+        return FileLoader.getDocumentExtension(document);
+    }
+
     public static final int RICH_MEDIA_START = 6000;
     public static final int PROFILE = 5000;
     public static final int LINK_IDS_START = 2000;
@@ -154,8 +165,9 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                 }
                 if (cell.documentAttach != null && cell.documentAttachType == ChatMessageCell.DOCUMENT_ATTACH_TYPE_DOCUMENT) {
                     String fileName = FileLoader.getDocumentFileName(cell.documentAttach);
-                    if (fileName.indexOf('.') != -1) {
-                        sb.append(formatString(R.string.AccDescrDocumentType, fileName.substring(fileName.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT)));
+                    String documentType = getDocumentAccessibilityType(cell.documentAttach, fileName);
+                    if (!TextUtils.isEmpty(documentType)) {
+                        sb.append(formatString(R.string.AccDescrDocumentType, documentType));
                     }
                     // A document in a link preview can have different messageText (the link).
                     // Expose its full original filename even if the visible two lines elide it.
