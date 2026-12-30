@@ -39,7 +39,7 @@ class ReleaseArtifactTest(unittest.TestCase):
             root=Path(tmp)
             expected=self.fixture(root)
             self.assertEqual(self.invoke(root),expected)
-            self.assertEqual(tool.call_count,5)
+            self.assertEqual(tool.call_count,6)
 
     def test_rejects_downgrade_skipped_tests_and_tampering(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(mod,"run",side_effect=self.mocked_run):
