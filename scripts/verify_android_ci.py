@@ -13,7 +13,8 @@ REQUIRED_JOBS = RUST_JOBS | {'Android compilation and policy tests'} | {
 }
 
 
-RESTORE_STEPS = {"Download exact-source x86_64 resolver bundle",
+RESTORE_STEPS = {"Provision and verify the pinned Android NDK",
+                 "Download exact-source x86_64 resolver bundle",
                  "Verify and install the exact-source resolver bundle"}
 
 REQUIRED_STEPS = {
