@@ -1931,6 +1931,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     public ChatMessageCell(Context context, int currentAccount, boolean canDrawBackgroundInParent, ChatMessageSharedResources sharedResources, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        // Preview, archive and other standalone cells can be created before ChatActivity.
+        // Initialize the shared default resources even when a provider only overrides colors.
+        Theme.ensureChatResources(context);
         this.currentAccount = currentAccount;
         this.resourcesProvider = resourcesProvider;
         serviceFill.setResourcesProvider(resourcesProvider);

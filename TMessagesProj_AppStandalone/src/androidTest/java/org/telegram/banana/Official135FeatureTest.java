@@ -153,6 +153,19 @@ public class Official135FeatureTest {
                 AtomicReference<Integer> rowRef=new AtomicReference<>();
                 i.runOnMainSync(()->{
                     try {
+                        // Cold settings navigation must initialize real shared drawables, not
+                        // hide a missing background in a draw-time null check. Both styles,
+                        // selected/media variants and paused media paints need these.
+                        for (String key : new String[]{
+                                Theme.key_drawable_msgIn, Theme.key_drawable_msgInSelected,
+                                Theme.key_drawable_msgInMedia, Theme.key_drawable_msgInMediaSelected,
+                                Theme.key_drawable_msgOut, Theme.key_drawable_msgOutSelected,
+                                Theme.key_drawable_msgOutMedia, Theme.key_drawable_msgOutMediaSelected}) {
+                            assertTrue("Missing preview drawable: " + key,
+                                    Theme.getThemeDrawable(key) instanceof org.telegram.ui.ActionBar.MessageDrawable);
+                        }
+                        assertNotNull(Theme.chat_radialProgressPausedPaint);
+                        assertNotNull(Theme.chat_radialProgressPausedSeekbarPaint);
                         RecyclerListView list=(RecyclerListView)listField.get(screen);
                         int row=rowField.getInt(screen);
                         assertNotNull(list);assertTrue("New style row exists",row>=0);

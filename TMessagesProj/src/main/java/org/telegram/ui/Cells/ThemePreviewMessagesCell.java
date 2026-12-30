@@ -91,6 +91,9 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     @SuppressLint("ClickableViewAccessibility")
     public ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, long dialogId, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        // Settings can be reached without ever constructing a chat or dialog list.
+        // Prepare all shared resources before the preview messages are measured.
+        Theme.ensureChatResources(context);
         this.type = type;
         int currentAccount = UserConfig.selectedAccount;
         parentLayout = layout;

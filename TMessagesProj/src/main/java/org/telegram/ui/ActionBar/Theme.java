@@ -7925,6 +7925,17 @@ public class Theme {
         }
     }
 
+    /**
+     * Full chat drawables may not exist yet when a preview is opened directly from settings
+     * (for example on a fresh unsigned launch). Common message paints alone are not enough.
+     * Call from the UI thread before creating message views, not from their draw path.
+     */
+    public static void ensureChatResources(Context context) {
+        if (chat_msgInDrawable == null) {
+            createChatResources(context, false);
+        }
+    }
+
     public static void createChatResources(Context context, boolean fontsOnly) {
         createCommonChatResources();
 
