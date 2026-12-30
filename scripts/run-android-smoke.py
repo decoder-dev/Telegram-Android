@@ -5,7 +5,7 @@ import io
 import hashlib
 import json
 from pathlib import Path
-from android_qa_evidence import successful_tests, VARIANT_TEST_IDS
+from android_qa_evidence import successful_tests, instrumentation_completed, voice_passed, VARIANT_TEST_IDS
 import re
 import shutil
 import subprocess
@@ -249,7 +249,7 @@ def suite_passed(result, failed, *, expected, variant=False):
     count = re.findall(r'OK \((\d+) tests?\)', result)
     passed = successful_tests(result)
     unique = set(passed)
-    return (not failed and count == [str(expected)] and
+    return (not failed and instrumentation_completed(result) and count == [str(expected)] and
             len(passed) == len(unique) == expected and 'FAILURES!!!' not in result and
             (unique == VARIANT_TEST_IDS if variant else not unique & VARIANT_TEST_IDS))
 
@@ -397,6 +397,6 @@ if args.voice_probe:
                 'org.telegram.messenger.web.test/androidx.test.runner.AndroidJUnitRunner', timeout=600)
     (args.output_dir / 'offline-voice.log').write_text(voice)
     (args.output_dir / 'offline-voice-logcat.log').write_text(run('logcat', '-d', '-t', '2000', '-v', 'threadtime'))
-    if 'OK (1 test)' not in voice or 'FAILURES!!!' in voice:
+    if not voice_passed(voice):
         raise SystemExit(voice)
     print('Offline Opus decoding and Vosk recognition passed')

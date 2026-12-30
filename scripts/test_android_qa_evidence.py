@@ -4,7 +4,7 @@ import struct
 import tempfile
 import unittest
 import zlib
-from android_qa_evidence import REQUIRED, VARIANTS, REQUIRED_NEW_TESTS, VARIANT_TESTS, VARIANT_TEST_IDS, successful_tests, png_ok, verify
+from android_qa_evidence import REQUIRED, VARIANTS, REQUIRED_NEW_TESTS, VARIANT_TESTS, VARIANT_TEST_IDS, successful_tests, instrumentation_completed, VOICE_TEST_ID, png_ok, verify
 
 
 def chunk(kind, data):
@@ -24,14 +24,15 @@ class AndroidQaEvidenceTest(unittest.TestCase):
         def statuses(ids):
             return "".join(f"INSTRUMENTATION_STATUS: class={cls}\n"
                            f"INSTRUMENTATION_STATUS: test={name}\n"
+                           "INSTRUMENTATION_STATUS: id=AndroidJUnitRunner\n"
                            "INSTRUMENTATION_STATUS_CODE: 0\n" for cls,name in ids)
         remainder={("org.telegram.banana.Fixture",name) for name in REQUIRED_NEW_TESTS-VARIANT_TESTS}
         remainder.update(("org.telegram.banana.Fixture",f"otherTest{i}") for i in range(105-len(remainder)))
-        log=("".join(f"--- settings {variant} ---\n"+statuses(sorted(VARIANT_TEST_IDS))+"OK (2 tests)\n"
+        log=("".join(f"--- settings {variant} ---\n"+statuses(sorted(VARIANT_TEST_IDS))+"OK (2 tests)\nINSTRUMENTATION_CODE: -1\n"
                      for variant in sorted(VARIANTS))
-             +"--- remaining tests ---\n"+statuses(sorted(remainder))+"OK (105 tests)\n")
+             +"--- remaining tests ---\n"+statuses(sorted(remainder))+"OK (105 tests)\nINSTRUMENTATION_CODE: -1\n")
         (root/"instrumentation.log").write_text(log)
-        (root/"offline-voice.log").write_text("OK (1 test)\n")
+        (root/"offline-voice.log").write_text(statuses([VOICE_TEST_ID])+"OK (1 test)\nINSTRUMENTATION_CODE: -1\n")
 
     def test_full_matrix_evidence_contract(self):
         for api in (33,34,35,36):
@@ -71,9 +72,34 @@ class AndroidQaEvidenceTest(unittest.TestCase):
              "INSTRUMENTATION_STATUS: test=notCompleted\nINSTRUMENTATION_STATUS_CODE: 1\n"
              "INSTRUMENTATION_STATUS: stream=phase checkpoint\nINSTRUMENTATION_STATUS_CODE: 2\n"
              "INSTRUMENTATION_STATUS: class=org.telegram.banana.Fixture\n"
-             "INSTRUMENTATION_STATUS: test=done\nINSTRUMENTATION_STATUS_CODE: 0\n")
+             "INSTRUMENTATION_STATUS: test=done\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\n"
+             "INSTRUMENTATION_STATUS_CODE: 0\n")
         self.assertEqual(successful_tests(log),[("org.telegram.banana.Fixture","done")])
         self.assertEqual(len(REQUIRED),347)
+
+    def test_missing_or_wrong_runner_or_terminal_rejected(self):
+        for old,new in (
+            ("INSTRUMENTATION_STATUS: id=AndroidJUnitRunner\n",""),
+            ("INSTRUMENTATION_STATUS: id=AndroidJUnitRunner\n","INSTRUMENTATION_STATUS: id=OtherRunner\n"),
+            ("INSTRUMENTATION_CODE: -1\n",""),
+            ("INSTRUMENTATION_CODE: -1\n","INSTRUMENTATION_CODE: 0\n"),
+            ("INSTRUMENTATION_CODE: -1\n","INSTRUMENTATION_CODE: -1\nINSTRUMENTATION_CODE: -1\n"),
+        ):
+            with self.subTest(old=old,new=new), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp);self.fixture(root,33)
+                path=root/"instrumentation.log"
+                path.write_text(path.read_text().replace(old,new,1))
+                self.assertTrue(any("incomplete or duplicate" in issue
+                                    for issue in verify(root,"a"*40,33)[0]))
+
+    def test_voice_identity_and_page_size_require_real_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);self.fixture(root,35)
+            (root/"offline-voice.log").write_text("OK (1 test)\n")
+            (root/"device-info.json").write_text(json.dumps(dict(api=35,page_size=16384)))
+            issues,_=verify(root,"a"*40,35)
+            self.assertTrue(any("offline voice" in issue for issue in issues))
+            self.assertTrue(any("actual emulator" in issue for issue in issues))
 
     def test_missing_corrupt_stale_wrong_source_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

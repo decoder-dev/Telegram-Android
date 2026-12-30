@@ -47,12 +47,29 @@ def successful_tests(log):
             continue
         classes = re.findall(r"^INSTRUMENTATION_STATUS: class=([^\r\n]+)$", body, flags=re.M)
         names = re.findall(r"^INSTRUMENTATION_STATUS: test=([^\r\n]+)$", body, flags=re.M)
-        if len(classes) != 1 or len(names) != 1:
+        runners = re.findall(r"^INSTRUMENTATION_STATUS: id=([^\r\n]+)$", body, flags=re.M)
+        if len(classes) != 1 or len(names) != 1 or runners != ["AndroidJUnitRunner"]:
             # A success without an exact identity is not executable test evidence.
             return []
         tests.append((classes[0].strip(), names[0].strip()))
     return tests
 
+
+
+def instrumentation_completed(log):
+    """One actual Android instrumentation terminal success result per shard."""
+    return re.findall(r"^INSTRUMENTATION_CODE: (-?\d+)\s*$", log, flags=re.M) == ["-1"]
+
+
+VOICE_TEST_ID = ("org.telegram.banana.OfflineVoiceTest", "decodesOpusAndRecognizesOfflineWithoutAnAccount")
+
+
+def voice_passed(log):
+    return (instrumentation_completed(log) and successful_tests(log) == [VOICE_TEST_ID]
+            and re.findall(r"OK \((\d+) tests?\)", log) == ["1"]
+            and not any(marker in log for marker in ("FAILURES!!!", "Process crashed", "Instrumentation timed out",
+                "INSTRUMENTATION_FAILED", "INSTRUMENTATION_ABORTED", "INSTRUMENTATION_STATUS_CODE: -2",
+                "INSTRUMENTATION_STATUS_CODE: -3", "INSTRUMENTATION_STATUS_CODE: -4", "AssumptionViolatedException")))
 
 
 def sha256(path):
@@ -113,7 +130,7 @@ def verify(root, commit, api, *, require_clean=True):
                 issues.append("missing actual APK digest: "+field)
         if provenance.get("app_sha256")==provenance.get("test_sha256"):
             issues.append("app and instrumentation APK digests must differ")
-    if not isinstance(device,dict) or device.get("api")!=api or type(device.get("page_size")) is not int:
+    if not isinstance(device,dict) or device.get("api")!=api or device.get("page_size")!=4096:
         issues.append("actual emulator API/page size mismatch")
     log=read("instrumentation.log")
     if require_clean and ("[retry:" in log or (root/"instrumentation-attempt1.log").exists()):
@@ -134,7 +151,8 @@ def verify(root, commit, api, *, require_clean=True):
         required=105 if name=="remaining tests" else 2
         passed=successful_tests(part)
         unique=set(passed)
-        if (len(totals)!=1 or int(totals[0])!=required or len(passed)!=required or len(unique)!=required):
+        if (not instrumentation_completed(part) or len(totals)!=1 or int(totals[0])!=required or
+                len(passed)!=required or len(unique)!=required):
             issues.append(f"incomplete or duplicate instrumentation result: {name}")
         if name.startswith("settings "):
             if unique!=VARIANT_TEST_IDS:
@@ -153,7 +171,7 @@ def verify(root, commit, api, *, require_clean=True):
         issues.append("new required runtime regressions not observed: "+
                       ", ".join(sorted(REQUIRED_NEW_TESTS-actual_test_names)))
     voice=read("offline-voice.log")
-    if "OK (1 test)" not in voice or "FAILURES!!!" in voice:
+    if not voice_passed(voice):
         issues.append("offline voice decoding/recognition absent or failed")
     images=list((root/"screens").rglob("*.png"))
     names={p.name for p in images}
