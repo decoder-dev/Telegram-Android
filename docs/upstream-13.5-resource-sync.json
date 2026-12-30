@@ -1,0 +1,304 @@
+{
+  "source": "https://github.com/DrKLO/Telegram",
+  "base": "4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7",
+  "source_commit": "6121048fa20114a8a44534ffad0758a5587be63d",
+  "version": "13.5.0 (7494)",
+  "keys": [
+    "AgentAddAnotherProvider",
+    "AgentAddApiKey",
+    "AgentApiKey",
+    "AgentApiKeyHeader",
+    "AgentApiKeyHint",
+    "AgentApiKeyInvalid",
+    "AgentApiKeyPlaceholder",
+    "AgentChooseProvider",
+    "AgentConnectApiKey",
+    "AgentConnectProvider",
+    "AgentConnecting",
+    "AgentEffort",
+    "AgentEffortExpert",
+    "AgentEffortFast",
+    "AgentEffortMedium",
+    "AgentEffortTitle",
+    "AgentEffortUltra",
+    "AgentHundredsOfModels",
+    "AgentModel",
+    "AgentModelSearch",
+    "AgentModelsAll",
+    "AgentModelsEmpty",
+    "AgentModelsRecent",
+    "AgentNotAvailable",
+    "AgentProviderConnected",
+    "AgentProviderConnectedText",
+    "AgentProviderHeader",
+    "AgentProviderInfo",
+    "AgentProviderUnavailable",
+    "AgentStart",
+    "AgentSubscriptionInfo",
+    "AgentTapHoldToDelete",
+    "ChannelCollectibleLinks",
+    "ChannelCollectibleLinksHeader",
+    "ChannelCollectibleLinksHelp",
+    "ChatSettingsPreviewSenderName",
+    "FragmentCollectibleErrorNotFound",
+    "FragmentUsernameAlsoInWallet",
+    "FragmentUsernameAssign",
+    "FragmentUsernameAssignConfirmText",
+    "FragmentUsernameAssignConfirmTitle",
+    "FragmentUsernameAssignTitle",
+    "FragmentUsernameAssigned",
+    "FragmentUsernameAssignedToPeer",
+    "FragmentUsernameBotPayButton",
+    "FragmentUsernameBotPayFailed",
+    "FragmentUsernameBotPayNotEnough",
+    "FragmentUsernameBotPayPending",
+    "FragmentUsernameBotPaySent",
+    "FragmentUsernameBotPayTarget",
+    "FragmentUsernameBotPayText",
+    "FragmentUsernameBotPayTitle",
+    "FragmentUsernameBotPayUsername",
+    "FragmentUsernameBotPayWait",
+    "FragmentUsernameBoughtFor",
+    "FragmentUsernameCollectible",
+    "FragmentUsernameCurrentlyUsed",
+    "FragmentUsernameErrorNotOwned",
+    "FragmentUsernameErrorTarget",
+    "FragmentUsernameErrorWallet",
+    "FragmentUsernameInWallet",
+    "FragmentUsernameLinkWalletDone",
+    "FragmentUsernameLinkWalletFailed",
+    "FragmentUsernameLinkWalletSent",
+    "FragmentUsernameLinkWalletText",
+    "FragmentUsernameLinkWalletTitle",
+    "FragmentUsernamePurchased",
+    "FragmentUsernameReassignText",
+    "FragmentUsernameReassignTitle",
+    "FragmentUsernameTargetBot",
+    "FragmentUsernameTargetProfile",
+    "FragmentUsernameTargetWallet",
+    "FragmentUsernameViewOnFragment",
+    "FragmentUsernameYourProfile",
+    "FragmentUsernameYourWallet",
+    "GiftCraftPurchaseConfirming",
+    "GiftCraftPurchaseConfirmingText",
+    "GiftCraftPurchaseInProgress",
+    "GiftMarketChooseRecipient",
+    "GiftMarketCollections",
+    "GiftMarketFilterButton",
+    "GiftMarketListed",
+    "GiftMarketListedOf",
+    "GiftMarketModelNeedsSingleCollection",
+    "GiftMarketMyMoney",
+    "GiftMarketMyStars",
+    "GiftMarketSearchBackdrops",
+    "GiftMarketSearchHint",
+    "GiftMarketSearchModels",
+    "GiftMarketSearchSymbols",
+    "GiftMarketSendAsGift",
+    "GiftMarketShowResults",
+    "GiftOnchainNewPriceButton",
+    "GiftOnchainNewPriceText",
+    "GiftOnchainNewPriceTitle",
+    "GiftUnlistedEmptyTitle",
+    "GiftUnlistedMore_one",
+    "GiftUnlistedMore_other",
+    "GiftUnlistedNotOfferable",
+    "GiftUnlistedOfferable",
+    "GiftUnlistedOnly_one",
+    "GiftUnlistedOnly_other",
+    "GiftUnlistedTitle",
+    "GiftUnlistedViewAnyway",
+    "GiftValueWeekChange",
+    "MessageStyle",
+    "MessageStyleBubbles",
+    "MessageStyleBubblesInfo",
+    "MessageStylePlain",
+    "MessageStylePlainInfo",
+    "PhotoViewerEditCaption",
+    "SecurityCodeChatHiddenBack",
+    "SecurityCodeChatHiddenCode",
+    "SecurityCodeChatHiddenNever",
+    "SecurityCodeChatHiddenText",
+    "SecurityCodeChatHiddenTitle",
+    "SecurityCodeChatHiddenWarning",
+    "SimBindCodeExpired",
+    "SimBindCodeTitle",
+    "SimBindHere",
+    "SimBindLater",
+    "SimBindLimitedText",
+    "SimBindLimitedTitle",
+    "SimBindNoSimText",
+    "SimBindNotAvailable",
+    "SimBindPermissionAllow",
+    "SimBindPermissionText",
+    "SimBindPermissionTitle",
+    "SimBindResendSms",
+    "SimBindSecondaryText",
+    "SimBindSecondaryTitle",
+    "SimBindSessionBadge",
+    "SimBindSessionPrimary",
+    "SimBindSessionPrimaryInfo",
+    "SimBindStrongPrimary",
+    "SimBindSuggestText",
+    "SimBindSuggestTitle",
+    "SimBindSwitchAccount",
+    "SimBindText",
+    "SimBindTitle",
+    "SimBindVerify",
+    "SimBindWaitingSms",
+    "SimLoginNotPresent",
+    "SimLoginNumberMismatch",
+    "SimLoginPermission",
+    "SimLoginUnsupported",
+    "TimelinePrecisionTip",
+    "TimelineSecondsShort",
+    "VoiceTranscriptShow",
+    "WalletCardStakingPerMonth",
+    "WalletProfileOwnsGramsStaked",
+    "WalletStakingRowEarned",
+    "WalletStakingRowPerDay",
+    "WalletStakingRowPerMonth"
+  ],
+  "strings_sha256": "ff101425cc68b6dbd2e48397f212a49ac4cf07ecf9a3c9c960a3892e4c135c93",
+  "format_arguments": {
+    "AgentConnectProvider": [
+      "%1$s"
+    ],
+    "AgentProviderConnected": [
+      "%1$s"
+    ],
+    "AgentProviderConnectedText": [
+      "%1$s"
+    ],
+    "FragmentUsernameAssignConfirmText": [
+      "%1$s",
+      "%2$s"
+    ],
+    "FragmentUsernameAssigned": [
+      "%1$s",
+      "%2$s"
+    ],
+    "FragmentUsernameAssignedToPeer": [
+      "%1$s"
+    ],
+    "FragmentUsernameBotPayFailed": [
+      "%1$s"
+    ],
+    "FragmentUsernameBotPayNotEnough": [
+      "%s"
+    ],
+    "FragmentUsernameBotPaySent": [
+      "%1$s",
+      "%2$s"
+    ],
+    "FragmentUsernameBotPayText": [
+      "%1$s"
+    ],
+    "FragmentUsernameBotPayWait": [
+      "%1$s",
+      "%2$s"
+    ],
+    "FragmentUsernameLinkWalletDone": [
+      "%1$s"
+    ],
+    "FragmentUsernameLinkWalletFailed": [
+      "%1$s"
+    ],
+    "FragmentUsernameLinkWalletSent": [
+      "%1$s"
+    ],
+    "FragmentUsernameLinkWalletText": [
+      "%1$s",
+      "%2$s"
+    ],
+    "FragmentUsernameReassignText": [
+      "%1$s",
+      "%2$s",
+      "%3$s"
+    ],
+    "GiftMarketListed": [
+      "%1$s"
+    ],
+    "GiftMarketListedOf": [
+      "%1$s",
+      "%2$s"
+    ],
+    "GiftOnchainNewPriceButton": [
+      "%s"
+    ],
+    "GiftOnchainNewPriceText": [
+      "%1$s",
+      "%2$s",
+      "%3$s"
+    ],
+    "GiftUnlistedMore_one": [
+      "%1$s"
+    ],
+    "GiftUnlistedMore_other": [
+      "%1$s"
+    ],
+    "GiftUnlistedOnly_one": [
+      "%1$s"
+    ],
+    "GiftUnlistedOnly_other": [
+      "%1$s"
+    ],
+    "GiftValueWeekChange": [
+      "%1$s"
+    ],
+    "SimBindLimitedText": [
+      "%1$s"
+    ],
+    "SimBindNoSimText": [
+      "%1$s"
+    ],
+    "SimBindPermissionText": [
+      "%1$s"
+    ],
+    "SimBindSecondaryText": [
+      "%1$s"
+    ],
+    "SimBindText": [
+      "%1$s"
+    ],
+    "SimBindWaitingSms": [
+      "%1$s"
+    ],
+    "SimLoginNotPresent": [
+      "%1$s"
+    ],
+    "SimLoginNumberMismatch": [
+      "%1$s"
+    ],
+    "SimLoginPermission": [
+      "%1$s"
+    ],
+    "SimLoginUnsupported": [
+      "%1$s"
+    ],
+    "TimelineSecondsShort": [
+      "%1$s"
+    ],
+    "WalletCardStakingPerMonth": [
+      "%1$s"
+    ],
+    "WalletProfileOwnsGramsStaked": [
+      "%1$s",
+      "%2$s",
+      "%3$s"
+    ]
+  },
+  "assets": {
+    "TMessagesProj/src/main/res/drawable/ai_model_add.xml": "ea1849fb708247cb43c9a692192d8408f15eb21e76f9e7492f01b31b623a894d",
+    "TMessagesProj/src/main/res/drawable/filled_user_transfer.xml": "d8b806d8abca43af528c7208c70f8846f17994f6aa1cd5d63ee70fa295625ddb",
+    "TMessagesProj/src/main/res/drawable/filled_wallet.xml": "3be2511c380be15bc353b668cc87578542553362ad2632b269e4a68c3cc928b9",
+    "TMessagesProj/src/main/res/drawable/market_menu_stars.xml": "3b7e9321a004b10dcca390443c47ee283c88164003f30db9e1beb1e9c9e5051a",
+    "TMessagesProj/src/main/res/drawable/market_pill_gram.xml": "02223573ed776ffc2392af4057d88b4d0d9b482265e3f49572e16797617aa0d1",
+    "TMessagesProj/src/main/res/drawable/market_pill_star.xml": "6eda46d6858e819858b5834bbe875da204fc8a412a393986c006ecffcf1e7d99",
+    "TMessagesProj/src/main/res/drawable/mini_gram_14_color.xml": "7a4db0bc56ba609549c2773834a161739639ca7508e87556b6dd42fc23e9f782",
+    "TMessagesProj/src/main/res/drawable/settings_dollar_circle.xml": "c82a46a4bb8cc6cb08e531777506d5d34e0da0eb312de68aeb8e3a58489f4c6b",
+    "TMessagesProj/src/main/res/drawable/widget_avatar_8.webp": "e169df1eee411b041d035da95a682468aaf45e7c76bfd3a001082a7a6522e815",
+    "TMessagesProj/src/main/res/raw/gift_drop.agsl": "00e2be96156b1bff3c05b41bd19b92ab3017115a10dffc0decf41e48a21d4779",
+    "TMessagesProj/src/main/res/raw/gift_light.agsl": "03ab97b40355bedb5c6671d106e7d255d17e30bda9cb61ea3cc80ba017da898f"
+  }
+}
