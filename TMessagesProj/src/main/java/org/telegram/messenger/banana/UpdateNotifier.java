@@ -6,7 +6,11 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.os.SystemClock;
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.app.job.JobService;
+import android.content.ComponentName;
 
 import androidx.core.app.NotificationChannelCompat;
 import androidx.core.app.NotificationCompat;
@@ -31,35 +35,40 @@ public final class UpdateNotifier {
     private static final String ACTION_CHECK = "org.telegram.messenger.banana.CHECK_UPDATES";
     private static final String CHANNEL = "bananagram_updates";
     private static final int NOTIFICATION_ID = 0x0B0A0B0A;
+    private static final int UPDATE_JOB_ID = 0x0B0A0B0B;
     private static final String NOTIFIED_KEY = "bananaUpdateNotifiedVersion";
 
     private static volatile boolean openRequested;
 
     private UpdateNotifier() {}
 
-    /**
-     * Arms or clears the inexact daily alarm. It never wakes the device just for this check.
-     * Every process start calls this, so an armed alarm is left alone: re-arming it each time
-     * would keep pushing the first run back and the check might never fire.
-     */
+    /** Uses Android's network/battery-constrained periodic work instead of a broadcast
+     * receiver whose execution deadline is shorter than the HTTP request timeout. */
     public static void schedule(Context context) {
+        // Cancel the old alarm on upgrade (preserve its exact PendingIntent identity).
         AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarm == null) return;
         Intent intent = new Intent(context, Receiver.class).setAction(ACTION_CHECK);
         PendingIntent armed = PendingIntent.getBroadcast(context, 0, intent,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_NO_CREATE);
+        if (armed != null) {
+            if (alarm != null) alarm.cancel(armed);
+            armed.cancel();
+        }
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        if (scheduler == null) return;
         if (BuildVars.PM_BUILD || !ExteraConfig.checkUpdatesOnLaunch) {
-            if (armed != null) {
-                alarm.cancel(armed);
-                armed.cancel();
-            }
+            scheduler.cancel(UPDATE_JOB_ID);
             return;
         }
-        if (armed != null) return;
-        PendingIntent check = PendingIntent.getBroadcast(context, 0, intent,
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        alarm.setInexactRepeating(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + AlarmManager.INTERVAL_HOUR,
-                AlarmManager.INTERVAL_DAY, check);
+        if (scheduler.getPendingJob(UPDATE_JOB_ID) != null) return;
+        JobInfo job = new JobInfo.Builder(UPDATE_JOB_ID, new ComponentName(context, UpdateJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setRequiresBatteryNotLow(true)
+                .setPeriodic(AlarmManager.INTERVAL_DAY, 4 * AlarmManager.INTERVAL_HOUR)
+                .build();
+        if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) {
+            FileLog.w("BananaGram: update check job unavailable");
+        }
     }
 
     public static void notifyAvailable(String version) {
@@ -103,17 +112,38 @@ public final class UpdateNotifier {
         return requested;
     }
 
+    /** Legacy alarm may still be delivered before first-launch migration; no HTTP work in a receiver. */
     public static final class Receiver extends BroadcastReceiver {
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (intent == null || !ACTION_CHECK.equals(intent.getAction())) return;
-            PendingResult result = goAsync();
+            if (intent != null && ACTION_CHECK.equals(intent.getAction())) schedule(context);
+        }
+    }
+
+    public static final class UpdateJob extends JobService {
+        private JobParameters active;
+        @Override public boolean onStartJob(JobParameters params) {
+            if (BuildVars.PM_BUILD || !ExteraConfig.checkUpdatesOnLaunch) return false;
+            active = params;
             try {
-                UpdaterUtils.checkUpdatesInBackground(result::finish);
-            } catch (RuntimeException e) {
-                FileLog.e(e);
-                result.finish();
+                UpdaterUtils.checkUpdatesInBackground(() -> AndroidUtilities.runOnUIThread(() -> {
+                    if (active == params) {
+                        active = null;
+                        jobFinished(params, false);
+                    }
+                }));
+                return true;
+            } catch (RuntimeException failure) {
+                FileLog.e(failure);
+                active = null;
+                return false;
             }
+        }
+
+        @Override public boolean onStopJob(JobParameters params) {
+            if (active == params) active = null;
+            // The periodic job will run again. Ignore the old completion.
+            return false;
         }
     }
 }

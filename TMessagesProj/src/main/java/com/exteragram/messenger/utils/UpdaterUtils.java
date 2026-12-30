@@ -127,6 +127,7 @@ public class UpdaterUtils {
             OnUpdateFound onUpdateFound, OnUpdateError onUpdateError, long minInterval, Runnable onFinished) {
         long now = System.currentTimeMillis();
         if (BuildVars.PM_BUILD
+                || (!manual && !ExteraConfig.checkUpdatesOnLaunch)
                 || (!manual && now - ExteraConfig.lastUpdateCheckTime < minInterval)
                 || (!manual && now - ExteraConfig.updateScheduleTimestamp < 60 * 60 * 1000L)
                 || !checkingForUpdates.compareAndSet(false, true)) {
@@ -159,13 +160,14 @@ public class UpdaterUtils {
                 }
 
                 Update update = findUpdate(new JSONArray(textBuilder.toString()));
+                if (!manual && !ExteraConfig.checkUpdatesOnLaunch) return;
                 ExteraConfig.editor.putLong("lastUpdateCheckTime", ExteraConfig.lastUpdateCheckTime = System.currentTimeMillis()).apply();
                 if (update != null) {
                     if (fragment == null && !manual) {
                         // Background check: nothing on screen would show the sheet.
                         org.telegram.messenger.banana.UpdateNotifier.notifyAvailable(update.version);
                     }
-                    if (!manual && ExteraConfig.autoDownloadUpdates) {
+                    if (!manual && ExteraConfig.checkUpdatesOnLaunch && ExteraConfig.autoDownloadUpdates) {
                         downloadApkOnQueue(ApplicationLoader.applicationContext, update,
                                 "BananaGram " + update.version, true);
                     } else if (fragment != null) {
@@ -383,7 +385,9 @@ public class UpdaterUtils {
         }
         // The download receiver lives on the application context, which has no window: a dialog needs a
         // running activity's token, or show() throws BadTokenException after the download finishes.
-        final android.app.Activity activity = AndroidUtilities.getActivity(context);
+        android.app.Activity candidateActivity = AndroidUtilities.getActivity(context);
+        if (candidateActivity == null) candidateActivity = AndroidUtilities.getActivity();
+        final android.app.Activity activity = candidateActivity;
         final boolean activityRunning = activity != null && AndroidUtilities.isActivityRunning(activity);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ApplicationLoader.applicationContext.getPackageManager().canRequestPackageInstalls()) {
             // The verified file stays; Install in the updater asks again once the app is on screen.
