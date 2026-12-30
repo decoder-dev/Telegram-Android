@@ -37,9 +37,32 @@ jobs:
           test -f "$ANDROID_SDK_ROOT/ndk/27.2.12479018/source.properties"
           rustup toolchain install 1.99.1 --profile minimal
           rustup target add --toolchain 1.99.1 '${{ matrix.target }}'
+      - name: Compute exact Rust compiler cache key
+        id: rust_key
+        run: python3 scripts/android_rust_cache.py key --abi '${{ matrix.abi }}' --ndk "$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+      - name: Restore locked Rust dependency archives
+        id: rust_registry
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cargo/registry/cache
+          key: banana-rust-registry-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('TMessagesProj/jni/rust-bundle/Cargo.lock') }}
+      - name: Discard any non-exact dependency cache restoration
+        if: steps.rust_registry.outputs.cache-hit != 'true'
+        run: rm -rf -- "$HOME/.cargo/registry/cache"
+      - name: Restore exact Rust compiler intermediates
+        id: rust_target
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build/banana-rust-target/${{ matrix.abi }}
+          key: banana-rust-intermediate-v1-${{ steps.rust_key.outputs.key }}
+      - name: Discard any non-exact compiler cache restoration
+        if: steps.rust_target.outputs.cache-hit != 'true'
+        run: rm -rf -- 'build/banana-rust-target/${{ matrix.abi }}'
       - name: Build and attest the pinned proxy resolver ABI
         env:
           ABI: ${{ matrix.abi }}
+          BANANA_RUST_CACHE_KEY: ${{ steps.rust_key.outputs.key }}
+          BANANA_RUST_CACHE_HIT: ${{ steps.rust_target.outputs.cache-hit }}
         run: |
           args=()
           if [[ "$ABI" = x86_64 ]]; then args+=(--host-tests); fi
@@ -52,3 +75,20 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+      - name: Bound intermediate cache and exclude final linked archive
+        id: rust_save
+        if: success() && github.repository == 'decoder-dev/Telegram-Android' && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || (github.ref == 'refs/heads/banana-upstream-13.5.0' && github.event_name == 'workflow_dispatch'))
+        run: python3 scripts/android_rust_cache.py prepare-save --abi '${{ matrix.abi }}'
+      - name: Save exact Rust compiler intermediates from trusted run
+        if: steps.rust_save.outputs.target == 'true' && steps.rust_target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build/banana-rust-target/${{ matrix.abi }}
+          key: ${{ steps.rust_target.outputs.cache-primary-key }}
+      - name: Save locked Rust dependency archives from trusted run
+        if: matrix.abi == 'x86_64' && steps.rust_save.outputs.registry == 'true' && steps.rust_registry.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cargo/registry/cache
+          key: ${{ steps.rust_registry.outputs.cache-primary-key }}

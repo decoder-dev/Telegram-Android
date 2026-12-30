@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -94,6 +95,14 @@ def validate_files(folder, abi):
     for key, value in expected(abi).items():
         if manifest.get(key) != value:
             raise ValueError(f"Wrong {key} for {abi}")
+    cache = manifest.get("compiler_cache")
+    if cache is not None:
+        if (not isinstance(cache, dict) or set(cache) != {"mode", "key", "fresh_final_archive"}
+                or cache["fresh_final_archive"] is not True
+                or cache["mode"] not in ("hit", "miss", "disabled")
+                or (cache["mode"] == "disabled" and cache["key"] != "")
+                or (cache["mode"] != "disabled" and not re.fullmatch(r"[0-9a-f]{64}", str(cache["key"])))):
+            raise ValueError("Invalid Rust compiler cache provenance")
     if manifest.get("archive_sha256") != sha(folder / "libtgrust.a"):
         raise ValueError(f"Archive digest mismatch for {abi}")
     if manifest.get("header_sha256") != sha(folder / "mtproto_engine.h"):
@@ -154,6 +163,13 @@ def build(abi, output_dir, host_tests, ndk_path=None):
             (destination / "source.txt").write_text(record + "\n")
             manifest = dict(expected_value, archive_sha256=sha(destination / "libtgrust.a"),
                             source_record_sha256=sha(destination / "source.txt"), resolver_symbol=True)
+            cache_key = os.environ.get("BANANA_RUST_CACHE_KEY", "")
+            if cache_key and not re.fullmatch(r"[0-9a-f]{64}", cache_key):
+                raise ValueError("Malformed Rust compiler cache key")
+            manifest["compiler_cache"] = {
+                "mode": ("hit" if os.environ.get("BANANA_RUST_CACHE_HIT") == "true" else "miss") if cache_key else "disabled",
+                "key": cache_key, "fresh_final_archive": True,
+            }
             (destination / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
             validate_files(destination, abi)
             print(f"Verified ABI {ENGINE_ABI} bundle for {abi}: {manifest['archive_sha256']}")
