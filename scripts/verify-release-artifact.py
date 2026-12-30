@@ -57,6 +57,7 @@ def verify(directory, tools, commit, version, version_code, previous_code):
     scripts=Path(__file__).resolve().parent
     run(sys.executable,scripts/"check-apk-native-pages.py",apk)
     run(sys.executable,scripts/"check-theme-reflection.py",directory/"mapping.txt","--apk",apk)
+    run(sys.executable,scripts/"check-proxy-resolver-jni.py",apk)
     run(tools/"zipalign","-c","-P","16","4",apk)
     return digest
 
