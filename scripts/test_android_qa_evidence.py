@@ -4,7 +4,7 @@ import struct
 import tempfile
 import unittest
 import zlib
-from android_qa_evidence import REQUIRED, VARIANTS, png_ok, verify
+from android_qa_evidence import REQUIRED, VARIANTS, REQUIRED_NEW_TESTS, png_ok, verify
 
 
 def chunk(kind, data):
@@ -21,9 +21,10 @@ class AndroidQaEvidenceTest(unittest.TestCase):
             (root/"screens"/name).write_bytes(PNG)
         (root/"device-info.json").write_text(json.dumps(dict(api=api, page_size=4096)))
         (root/"provenance.json").write_text(json.dumps(dict(commit="a"*40,app_sha256="b"*64,test_sha256="c"*64)))
-        log=("OK (101 tests)\n" if api<35 else
+        status="".join(f"INSTRUMENTATION_STATUS: test={name}\n" for name in REQUIRED_NEW_TESTS)
+        log=(status+"OK (103 tests)\n" if api<35 else
              "".join(f"--- settings {variant} ---\nOK (1 test)\n" for variant in sorted(VARIANTS))
-             +"--- remaining tests ---\nOK (100 tests)\n")
+             +"--- remaining tests ---\n"+status+"OK (102 tests)\n")
         (root/"instrumentation.log").write_text(log)
         (root/"offline-voice.log").write_text("OK (1 test)\n")
 

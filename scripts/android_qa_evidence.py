@@ -10,6 +10,10 @@ import zlib
 
 THEMES = ("Classic White", "Banana Cream", "Banana Graphite", "Classic Black")
 VARIANTS = {f"{lang}:{i}" for lang in ("en", "ru") for i in range(4)}
+REQUIRED_NEW_TESTS = {
+    "extrasCellsRespectLargeSystemFontWithoutClipping",
+    "staleAccountCannotExportSessionOrDeliverTranslation",
+}
 SUFFIXES = ("", "-before", "-bottom", "-history", "-story-prompt",
             "-duress-passcode-state", "-message-menu-editor", "-values-top", "-values-bottom",
             "-glass-highlights-dialog", "-equalizer-band-dialog", "-voice-preset-dialog",
@@ -88,16 +92,19 @@ def verify(root, commit, api, *, require_clean=True):
         issues.append("smoke suite required a retry; release requires clean rerun or independent diagnosis")
     if "FAILURES!!!" in log or "Process crashed" in log or "Instrumentation timed out" in log:
         issues.append("instrumentation reported failure")
+    actual_test_names = set(re.findall(r"^INSTRUMENTATION_STATUS: test=(\w+)\s*$", log, flags=re.M))
+    if REQUIRED_NEW_TESTS - actual_test_names:
+        issues.append("new required runtime regressions not observed: "+", ".join(sorted(REQUIRED_NEW_TESTS-actual_test_names)))
     if api<35:
         totals=re.findall(r"OK \((\d+) tests?\)",log)
-        if len(totals)!=1 or int(totals[0])<101:
+        if len(totals)!=1 or int(totals[0])<103:
             issues.append("incomplete instrumentation suite")
     else:
         chunks=re.split(r"^--- (settings [a-z]+:\d+|remaining tests) ---\s*$",log,flags=re.M)
         observed=[]
         for name,part in zip(chunks[1::2],chunks[2::2]):
             totals=re.findall(r"OK \((\d+) tests?\)",part)
-            required=100 if name=="remaining tests" else 1
+            required=102 if name=="remaining tests" else 1
             if len(totals)!=1 or int(totals[0])<required:
                 issues.append(f"incomplete instrumentation result: {name}")
             observed.append(name)
