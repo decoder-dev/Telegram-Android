@@ -17,6 +17,7 @@ import java.util.ArrayList;
 /** Explicit password export/import; automatic copies stay in app-private encrypted storage. */
 public final class BananaSessionBackupActivity extends BananaSettingsFragment {
     private static final int EXPORT = 810, IMPORT = 811;
+    private AccountScope exportScope;
     public BananaSessionBackupActivity(int account) { setCurrentAccount(account); }
     @Override public Theme.ResourcesProvider getResourceProvider() { return BananaTheme.forExtras(); }
     @Override protected CharSequence getTitle() { return LocaleController.getString(R.string.BananaSessionBackup); }
@@ -42,7 +43,10 @@ public final class BananaSessionBackupActivity extends BananaSettingsFragment {
         if (item.id == EXPORT || item.id == IMPORT) {
             Intent intent = new Intent(item.id == EXPORT ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream");
-            if (item.id == EXPORT) intent.putExtra(Intent.EXTRA_TITLE, "BananaGram-session.bns");
+            if (item.id == EXPORT) {
+                exportScope = AccountScope.capture(currentAccount);
+                intent.putExtra(Intent.EXTRA_TITLE, "BananaGram-session.bns");
+            }
             startActivityForResult(intent, item.id); return;
         }
         if (item.id >= 900 && item.id < 900 + UserConfig.MAX_ACCOUNT_COUNT) {
@@ -51,7 +55,13 @@ public final class BananaSessionBackupActivity extends BananaSettingsFragment {
     }
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
     @Override public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        final AccountScope originalScope = requestCode == EXPORT ? exportScope : null;
+        if (requestCode == EXPORT) exportScope = null;
         if ((requestCode != EXPORT && requestCode != IMPORT) || resultCode != Activity.RESULT_OK || data == null || data.getData() == null || getParentActivity() == null) return;
+        if (requestCode == EXPORT && (originalScope == null || !originalScope.isCurrent())) {
+            message(R.string.BananaSessionFailed);
+            return;
+        }
         Uri uri = data.getData();
         EditText field = new EditText(getParentActivity());
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -79,7 +89,10 @@ public final class BananaSessionBackupActivity extends BananaSettingsFragment {
                     if (confirmation != null) java.util.Arrays.fill(confirmation, '\0');
                     if (password.length < 10) { java.util.Arrays.fill(password, '\0'); message(R.string.BananaSessionPasswordInfo); return; }
                     if (mismatch) { java.util.Arrays.fill(password, '\0'); message(R.string.BananaArchiveMismatch); return; }
-                    if (requestCode == EXPORT) progress(done -> BananaSessionBackup.export(currentAccount, uri, password, done), false);
+                    if (requestCode == EXPORT) {
+                        if (!originalScope.isCurrent()) { java.util.Arrays.fill(password, '\0'); message(R.string.BananaSessionFailed); return; }
+                        progress(done -> BananaSessionBackup.export(originalScope, uri, password, done), false);
+                    }
                     else progress(done -> BananaSessionBackup.importBackup(uri, password, done), true);
                 }).setNegativeButton(LocaleController.getString(R.string.Cancel), null).create();
         showDialog(dialog);

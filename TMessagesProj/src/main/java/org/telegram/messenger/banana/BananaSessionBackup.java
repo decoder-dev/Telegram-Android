@@ -73,18 +73,21 @@ public final class BananaSessionBackup {
         } finally { if (data != null) data.cleanup(); }
     }
     public static void schedule(int account) {
+        AccountScope scope = AccountScope.capture(account);
         synchronized (pending) {
             Runnable old = pending.remove(account); if (old != null) QUEUE.cancelRunnable(old);
             Runnable task = () -> {
                 try {
-                    if (!BananaConfig.get(account, BananaConfig.Option.SESSION_KEYCHAIN_BACKUP) || !UserConfig.getInstance(account).isClientActivated()) return;
+                    if (!scope.isCurrent() || !BananaConfig.get(account, BananaConfig.Option.SESSION_KEYCHAIN_BACKUP) || !UserConfig.getInstance(account).isClientActivated()) return;
                     byte[] plain = SessionBackupCodec.encode(capture(account));
                     try {
                         // saveConfig runs on many unrelated updates; rewrite the encrypted copy only when the session changed.
                         byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(plain);
                         File target = new File(directory(), "slot-" + account + ".bin");
                         if (target.isFile() && Arrays.equals(digest, written.get(account))) return;
-                        atomicWrite(target, SessionBackupCodec.seal(plain, deviceKey(), new byte[16]));
+                        byte[] sealed = SessionBackupCodec.seal(plain, deviceKey(), new byte[16]);
+                        if (!scope.isCurrent() || !BananaConfig.get(account, BananaConfig.Option.SESSION_KEYCHAIN_BACKUP)) return;
+                        atomicWrite(target, sealed);
                         written.put(account, digest);
                     }
                     finally { Arrays.fill(plain, (byte) 0); }
@@ -103,19 +106,32 @@ public final class BananaSessionBackup {
     }
 
     public static void export(int account, Uri uri, char[] password, java.util.function.Consumer<Boolean> done) {
-        QUEUE.postRunnable(() -> {
+        export(AccountScope.capture(account), uri, password, done);
+    }
+    public static void export(AccountScope scope, Uri uri, char[] password, java.util.function.Consumer<Boolean> done) {
+        boolean queued = QUEUE.postRunnable(() -> {
             boolean ok = false; byte[] plain = null;
             try {
-                SessionBackupCodec.Snapshot snapshot = capture(account); plain = SessionBackupCodec.encode(snapshot);
+                if (!scope.isCurrent() || scope.owner <= 0) throw new IOException("Account changed");
+                SessionBackupCodec.Snapshot snapshot = capture(scope.account);
+                if (!scope.isCurrent() || snapshot.owner != scope.owner) throw new IOException("Account changed");
+                plain = SessionBackupCodec.encode(snapshot);
                 byte[] encrypted = SessionBackupCodec.encrypt(plain, password);
+                if (!scope.isCurrent()) throw new IOException("Account changed");
                 try (OutputStream output = ApplicationLoader.applicationContext.getContentResolver().openOutputStream(uri, "wt")) {
-                    if (output == null) throw new IOException("Cannot open destination"); output.write(encrypted);
+                    if (output == null) throw new IOException("Cannot open destination");
+                    if (!scope.isCurrent()) throw new IOException("Account changed");
+                    output.write(encrypted);
                 }
                 ok = true;
             } catch (Exception failure) { logFailure("export", failure); }
             finally { Arrays.fill(password, '\0'); if (plain != null) Arrays.fill(plain, (byte) 0); }
-            boolean result = ok; AndroidUtilities.runOnUIThread(() -> done.accept(result));
+            boolean result = ok; AndroidUtilities.runOnUIThread(() -> done.accept(result && scope.isCurrent()));
         });
+        if (!queued) {
+            Arrays.fill(password, '\0');
+            AndroidUtilities.runOnUIThread(() -> done.accept(false));
+        }
     }
     public static void importBackup(Uri uri, char[] password, java.util.function.Consumer<Boolean> done) {
         QUEUE.postRunnable(() -> {
