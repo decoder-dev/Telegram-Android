@@ -61,5 +61,104 @@ class RustBundleEvidenceTest(unittest.TestCase):
             bundle.validate_files(self.folder, self.abi)
 
 
+
+class RustBundleNdkSelectionTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.sdk = self.root / "sdk"
+        self.pinned = self.sdk / "ndk" / bundle.NDK_VERSION
+        self.other = self.root / "runner-default"
+        self.make_ndk(self.pinned, f"Pkg.Desc = Android NDK\nPkg.Revision\t=\t{bundle.NDK_VERSION}\n")
+        self.make_ndk(self.other, "Pkg.Desc = Android NDK\nPkg.Revision = 29.0.1\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @staticmethod
+    def make_ndk(ndk, properties):
+        nm = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+        nm.parent.mkdir(parents=True, exist_ok=True)
+        nm.write_text("#!/bin/sh\nexit 0\n")
+        nm.chmod(0o755)
+        (ndk / "source.properties").write_text(properties)
+
+    def test_sdk_side_by_side_pin_wins_over_inherited_runner_ndk(self):
+        import os
+        with patch.dict(os.environ, {
+            "ANDROID_SDK_ROOT": str(self.sdk), "ANDROID_HOME": str(self.sdk),
+            "ANDROID_NDK_HOME": str(self.other), "ANDROID_NDK_ROOT": str(self.other), "NDK_HOME": str(self.other),
+        }, clear=True):
+            ndk, nm = bundle.sdk_ndk()
+            self.assertEqual(ndk, self.pinned)
+            self.assertEqual(nm, self.pinned / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm")
+
+    def test_explicit_workflow_path_wins_over_conflicting_sdk_and_ndk(self):
+        import os
+        with patch.dict(os.environ, {
+            "ANDROID_SDK_ROOT": str(self.root / "wrong-sdk"), "ANDROID_NDK_HOME": str(self.other),
+        }, clear=True):
+            self.assertEqual(bundle.sdk_ndk(self.pinned)[0], self.pinned)
+            with self.assertRaisesRegex(ValueError, r"Pkg.Revision=29\.0\.1"):
+                bundle.sdk_ndk(self.other)
+
+    def test_missing_or_ambiguous_exact_pin_fails_closed(self):
+        import os
+        with patch.dict(os.environ, {
+            "ANDROID_SDK_ROOT": str(self.sdk), "ANDROID_NDK_HOME": str(self.other),
+        }, clear=True):
+            props = self.pinned / "source.properties"
+            props.write_text(f"Pkg.Revision={bundle.NDK_VERSION}\nPkg.Revision=29.0.1\n")
+            with self.assertRaisesRegex(ValueError, "Pkg.Revision="):
+                bundle.sdk_ndk()
+            props.unlink()
+            with self.assertRaisesRegex(ValueError, "not found"):
+                bundle.sdk_ndk()
+
+    def test_ci_shell_renders_same_pinned_path_despite_runner_default(self):
+        import os
+        import re
+        import subprocess
+        import textwrap
+        yaml = (bundle.ROOT / ".github/workflows/android-rust-bundle.yml").read_text()
+
+        def run_block(name):
+            section = yaml.split(f"      - name: {name}\n", 1)[1].split("      - name:", 1)[0]
+            return textwrap.dedent(section.split("        run: |\n", 1)[1])
+
+        stub = self.root / "bin"
+        stub.mkdir()
+        for command, capture in (("sdkmanager", "SDK_CAPTURE"), ("python3", "BUILD_CAPTURE")):
+            path = stub / command
+            path.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "${capture}"\n')
+            path.chmod(0o755)
+        rustup = stub / "rustup"
+        rustup.write_text("#!/bin/sh\nexit 0\n")
+        rustup.chmod(0o755)
+        sdk_capture = self.root / "sdk-args"
+        build_capture = self.root / "build-args"
+        env = dict(os.environ, PATH=f"{stub}:{os.environ.get('PATH', '')}",
+                   ANDROID_SDK_ROOT=str(self.sdk), ANDROID_NDK_HOME=str(self.other),
+                   ANDROID_NDK_ROOT=str(self.other), ABI="x86_64",
+                   SDK_CAPTURE=str(sdk_capture), BUILD_CAPTURE=str(build_capture))
+        install = run_block("Install pinned Rust and NDK toolchains")
+        install = re.sub(r"\$\{\{ matrix\.target \}\}", "x86_64-linux-android", install)
+        subprocess.run(["bash", "-e", "-c", install], check=True, env=env)
+        subprocess.run(["bash", "-e", "-c", run_block("Build and attest the pinned proxy resolver ABI")],
+                       check=True, env=env)
+        self.assertEqual(sdk_capture.read_text().splitlines(),
+                         [f"--sdk_root={self.sdk}", "--install", f"ndk;{bundle.NDK_VERSION}"])
+        actual = build_capture.read_text().splitlines()
+        self.assertEqual(actual[actual.index("--ndk") + 1], str(self.pinned))
+        self.assertIn("--host-tests", actual)
+
+    def test_ci_uses_same_sdk_root_for_install_and_explicit_pin(self):
+        yaml = (bundle.ROOT / ".github/workflows/android-rust-bundle.yml").read_text()
+        self.assertIn(f'sdkmanager --sdk_root="$ANDROID_SDK_ROOT" --install \'ndk;{bundle.NDK_VERSION}\'', yaml)
+        self.assertIn(f'--ndk "$ANDROID_SDK_ROOT/ndk/{bundle.NDK_VERSION}"', yaml)
+        codemagic = (bundle.ROOT / "codemagic.yaml").read_text()
+        self.assertIn(f'--ndk "$ANDROID_SDK_ROOT/ndk/{bundle.NDK_VERSION}"', codemagic)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -35,7 +35,7 @@ workflows:
           set -eo pipefail
           rustup toolchain install 1.99.1 --profile minimal
           rustup target add --toolchain 1.99.1 x86_64-linux-android
-          python3 scripts/android_rust_bundle.py build --abi x86_64 --output build/banana-rust-artifacts --host-tests
+          python3 scripts/android_rust_bundle.py build --ndk "$ANDROID_SDK_ROOT/ndk/27.2.12479018" --abi x86_64 --output build/banana-rust-artifacts --host-tests
           python3 scripts/android_rust_bundle.py restore --input build/banana-rust-artifacts --abi x86_64
       - name: Run JVM tests
         script: |

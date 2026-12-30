@@ -48,15 +48,37 @@ def artifact_name(abi):
     return f"banana-rust-bundle-{abi}-{output('git', 'rev-parse', 'HEAD')}"
 
 
-def sdk_ndk():
-    sdk = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") or str(Path.home() / "Android/Sdk")
-    ndk = Path(os.environ.get("ANDROID_NDK_HOME") or Path(sdk) / "ndk" / NDK_VERSION)
-    properties = (ndk / "source.properties").read_text()
-    if not any(line.strip() == f"Pkg.Revision = {NDK_VERSION}" for line in properties.splitlines()):
-        raise ValueError(f"Android NDK must be {NDK_VERSION}")
+def sdk_ndk(explicit=None):
+    # The SDK side-by-side pin wins over an inherited runner default (often another
+    # preinstalled NDK). A custom local NDK path must be selected explicitly.
+    sdk_env = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+    sdk = Path(sdk_env) if sdk_env else Path.home() / "Android/Sdk"
+    pinned = sdk / "ndk" / NDK_VERSION
+    if explicit is not None:
+        ndk = Path(explicit)
+    elif sdk_env or pinned.exists():
+        ndk = pinned
+    else:
+        # Supports local setups without SDK environment variables; still verify the exact pin.
+        ndk = Path(os.environ.get("ANDROID_NDK_HOME") or pinned)
+    ndk = ndk.expanduser().resolve()
+    properties_path = ndk / "source.properties"
+    try:
+        properties = properties_path.read_text()
+    except OSError as error:
+        raise ValueError(f"Pinned Android NDK {NDK_VERSION} not found at {ndk}; install it via sdkmanager or pass --ndk") from error
+    revisions = []
+    for line in properties.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key.strip() == "Pkg.Revision":
+            revisions.append(value.strip())
+    if revisions != [NDK_VERSION]:
+        observed = ", ".join(revisions) if revisions else "<missing>"
+        raise ValueError(f"Android NDK must be {NDK_VERSION}; selected {ndk}, Pkg.Revision={observed}")
     nms = sorted(ndk.glob("toolchains/llvm/prebuilt/*/bin/llvm-nm"))
-    if len(nms) != 1:
-        raise ValueError("Cannot locate NDK llvm-nm")
+    if len(nms) != 1 or not os.access(nms[0], os.X_OK):
+        raise ValueError(f"Cannot locate executable NDK llvm-nm under {ndk}")
+    print(f"Selected pinned Android NDK {NDK_VERSION}: {ndk}", flush=True)
     return ndk, nms[0]
 
 
@@ -84,16 +106,16 @@ def validate_files(folder, abi):
     return source
 
 
-def build(abi, output_dir, host_tests):
+def build(abi, output_dir, host_tests, ndk_path=None):
     expected_value = expected(abi)
     pin = output("git", "ls-tree", "HEAD", "TMessagesProj/jni/mtproto-engine").split()[2]
     if pin != ENGINE_PIN or output("git", "rev-parse", "HEAD", cwd=ENGINE) != ENGINE_PIN:
         raise ValueError("MTProto engine gitlink must match the audited upstream pin")
     if output("git", "status", "--porcelain", cwd=ENGINE):
         raise ValueError("MTProto engine source must start from a clean pin")
-    ndk, nm = sdk_ndk()
+    ndk, nm = sdk_ndk(ndk_path)
     env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST_VERSION, CARGO_BUILD_JOBS="2", JOBS="2",
-               ABIS=abi, ANDROID_NDK_HOME=str(ndk), NDK_VERSION=NDK_VERSION)
+               ABIS=abi, ANDROID_NDK_HOME=str(ndk), ANDROID_NDK_ROOT=str(ndk), NDK_HOME=str(ndk), NDK_VERSION=NDK_VERSION)
     if not output("rustc", "--version", env=env).startswith(f"rustc {RUST_VERSION} "):
         raise ValueError("Wrong Rust compiler")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -164,12 +186,13 @@ def main():
     producer.add_argument("--abi", choices=ABIS, required=True)
     producer.add_argument("--output", type=Path, required=True)
     producer.add_argument("--host-tests", action="store_true")
+    producer.add_argument("--ndk", type=Path, help="Explicit path to the pinned Android NDK")
     consumer = sub.add_parser("restore")
     consumer.add_argument("--abi", choices=ABIS, action="append", required=True)
     consumer.add_argument("--input", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "build":
-        build(args.abi, args.output.resolve(), args.host_tests)
+        build(args.abi, args.output.resolve(), args.host_tests, args.ndk)
     else:
         restore(tuple(dict.fromkeys(args.abi)), args.input.resolve())
 
