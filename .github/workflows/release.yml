@@ -122,7 +122,10 @@ jobs:
       - name: Prepare bounded native compiler cache
         id: native_key
         run: |
-          if ! command -v ccache >/dev/null && ! (sudo apt-get update -qq && sudo apt-get install -y ccache); then
+          if ! test -x /usr/bin/ccache; then
+            (sudo apt-get update -qq && sudo apt-get install -y ccache) || true
+          fi
+          if ! test -x /usr/bin/ccache; then
             echo 'Compiler cache unavailable; build without it.'
             exit 0
           fi
@@ -130,7 +133,7 @@ jobs:
           printf 'available=true\n' >> "$GITHUB_OUTPUT"
           printf 'BANANAGRAM_CCACHE=%s/scripts/native-ccache.sh\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           printf 'tree=%s\n' "$(git rev-parse HEAD:TMessagesProj/jni)" >> "$GITHUB_OUTPUT"
-          printf 'compiler=%s\n' "$(ccache --version | head -n1 | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          printf 'compiler=%s\n' "$(/usr/bin/ccache --version | head -n1 | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Restore exact native compiler cache
         id: native_cache
         if: steps.native_key.outputs.available == 'true'
@@ -232,7 +235,7 @@ jobs:
         id: native_stats
         if: always() && steps.native_key.outputs.available == 'true' && steps.build_signed.outcome != 'skipped'
         run: |
-          ccache --show-stats
+          /usr/bin/ccache --show-stats
           if [ -n "$(find "$CCACHE_DIR" -type f -name '*R' -print -quit)" ]; then
             printf 'has_cache=true\n' >> "$GITHUB_OUTPUT"
           fi

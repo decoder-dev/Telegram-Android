@@ -18,7 +18,7 @@ RESTORE_STEPS = {"Provision and verify the pinned Android NDK",
                  "Verify and install the exact-source resolver bundle"}
 
 REQUIRED_STEPS = {
-    **{job: {"Install pinned Rust and NDK toolchains",
+    **{job: {"Install pinned Rust and NDK toolchains", "Compute exact Rust compiler cache key",
              "Build and attest the pinned proxy resolver ABI",
              "Upload exact-source resolver ABI bundle"} for job in RUST_JOBS},
     "Android compilation and policy tests": RESTORE_STEPS | {

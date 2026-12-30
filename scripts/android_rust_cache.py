@@ -9,7 +9,7 @@ import platform
 import stat
 import subprocess
 
-from android_rust_bundle import ABIS, JNI, ROOT, RUST_VERSION, NDK_VERSION, output, sdk_ndk, sha
+from android_rust_bundle import ABIS, JNI, ROOT, RUST_VERSION, NDK_VERSION, output, sdk_ndk, sha, prune_final
 
 LIMIT = 1280 * 1024 * 1024
 REGISTRY_LIMIT = 256 * 1024 * 1024
@@ -19,12 +19,15 @@ def fingerprint(abi, ndk_path):
     # The root's JNI tree includes all Rust source, recursive gitlink commits,
     # Cargo.lock, build configuration/scripts, and the audited resolver patch/header.
     # Do not key from an uncommitted or partially checked out source tree.
-    subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "TMessagesProj/jni",
+    subprocess.run(["git", "diff", "--quiet", "--ignore-submodules=none", "HEAD", "--", "TMessagesProj/jni",
                     "scripts/android_rust_bundle.py", "scripts/android_rust_cache.py"], cwd=ROOT, check=True)
     raw = subprocess.check_output(["git", "submodule", "status", "--recursive", "--",
                                    "TMessagesProj/jni"], cwd=ROOT, text=True)
     if not raw or any(not line.startswith(" ") for line in raw.splitlines()):
         raise ValueError("Native submodule checkout is not at its pinned source")
+    subprocess.run(["git", "submodule", "foreach", "--recursive",
+                    'test -z "$(git status --porcelain --untracked-files=normal --ignore-submodules=none)"'],
+                   cwd=ROOT, check=True)
     ndk, nm = sdk_ndk(ndk_path)
     tools = nm.parent
     env = dict(os.environ, RUSTUP_TOOLCHAIN=RUST_VERSION)
@@ -62,16 +65,6 @@ def directory_size(directory):
     return total
 
 
-def prune_final(directory):
-    """Exclude final static archive/prelink and Cargo's linked final archive copy."""
-    if not directory.is_dir() or directory.is_symlink():
-        return
-    for root, _, files in os.walk(directory, followlinks=False):
-        for name in files:
-            if name == "tgrust.o" or (name.startswith("libtgrust") and name.endswith(".a")):
-                (Path(root) / name).unlink()
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("mode", choices=("key", "prepare-save"))
@@ -85,8 +78,12 @@ def main():
             handle.write(f"key={key}\n")
     else:
         target_dir = ROOT / "build/banana-rust-target" / args.abi
-        prune_final(target_dir)
-        target_size = directory_size(target_dir)
+        try:
+            prune_final(target_dir)
+            target_size = directory_size(target_dir)
+        except ValueError:
+            print("Rust target failed cache structure checks; skipping cache save.")
+            target_size = 0
         registry_size = directory_size(Path.home() / ".cargo/registry/cache")
         print(f"Rust intermediates: {target_size} bytes; registry archives: {registry_size} bytes")
         with open(os.environ["GITHUB_OUTPUT"], "a") as handle:

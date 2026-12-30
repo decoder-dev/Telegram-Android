@@ -167,7 +167,10 @@ jobs:
       - name: Prepare bounded native compiler cache
         id: native_key
         run: |
-          if ! command -v ccache >/dev/null && ! (sudo apt-get update -qq && sudo apt-get install -y ccache); then
+          if ! test -x /usr/bin/ccache; then
+            (sudo apt-get update -qq && sudo apt-get install -y ccache) || true
+          fi
+          if ! test -x /usr/bin/ccache; then
             echo 'Compiler cache unavailable; build without it.'
             exit 0
           fi
@@ -175,7 +178,7 @@ jobs:
           printf 'available=true\n' >> "$GITHUB_OUTPUT"
           printf 'BANANAGRAM_CCACHE=%s/scripts/native-ccache.sh\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           printf 'tree=%s\n' "$(git rev-parse HEAD:TMessagesProj/jni)" >> "$GITHUB_OUTPUT"
-          printf 'compiler=%s\n' "$(ccache --version | head -n1 | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          printf 'compiler=%s\n' "$(/usr/bin/ccache --version | head -n1 | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Restore exact native compiler cache
         id: native_cache
         if: steps.native_key.outputs.available == 'true'
@@ -196,7 +199,7 @@ jobs:
         run: python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.workers.max=2 -Pandroid.injected.build.abi=x86_64 :TMessagesProj_AppStandalone:assembleAfatDebug :TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest
       - name: Inspect native compiler cache stats
         if: steps.native_key.outputs.available == 'true'
-        run: ccache --show-stats
+        run: /usr/bin/ccache --show-stats
       - name: Save exact native compiler cache from trusted build
         if: success() && steps.native_key.outputs.available == 'true' && matrix.api == 33 && (github.repository == 'decoder-dev/Telegram-Android' && ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) || (github.ref == 'refs/heads/banana-upstream-13.5.0' && github.event_name == 'workflow_dispatch'))) && steps.native_cache.outputs.cache-hit != 'true'
         continue-on-error: true

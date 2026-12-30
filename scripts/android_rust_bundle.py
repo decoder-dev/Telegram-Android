@@ -83,7 +83,7 @@ def sdk_ndk(explicit=None):
     return ndk, nms[0]
 
 
-def validate_files(folder, abi):
+def validate_files(folder, abi, *, require_cache=False):
     if folder.is_symlink() or not folder.is_dir():
         raise ValueError(f"Missing bundle for {abi}")
     fields = {"manifest.json", "libtgrust.a", "mtproto_engine.h", "source.txt"}
@@ -102,6 +102,8 @@ def validate_files(folder, abi):
                 or (cache["mode"] == "disabled" and cache["key"] != "")
                 or (cache["mode"] != "disabled" and not re.fullmatch(r"[0-9a-f]{64}", str(cache["key"])))):
         raise ValueError("Invalid Rust compiler cache provenance")
+    if require_cache and cache["mode"] == "disabled":
+        raise ValueError("GitHub CI requires exact compiler cache key provenance")
     if manifest.get("archive_sha256") != sha(folder / "libtgrust.a"):
         raise ValueError(f"Archive digest mismatch for {abi}")
     if manifest.get("header_sha256") != sha(folder / "mtproto_engine.h"):
@@ -112,6 +114,57 @@ def validate_files(folder, abi):
     if manifest.get("source_record_sha256") != sha(folder / "source.txt") or manifest.get("resolver_symbol") is not True:
         raise ValueError(f"Compiler/source record or resolver symbol missing for {abi}")
     return source
+
+
+def prune_final(directory):
+    """Never retain a packaged or prelinked final Rust archive across builds."""
+    if directory.is_symlink():
+        raise ValueError("Rust compiler target directory must not be a symlink")
+    if not directory.exists():
+        return
+    if not directory.is_dir():
+        raise ValueError("Rust compiler target path is not a directory")
+    def walk_error(error):
+        raise error
+
+    removals = []
+    for root, dirs, files in os.walk(directory, followlinks=False, onerror=walk_error):
+        for name in dirs + files:
+            path = Path(root) / name
+            if path.is_symlink():
+                raise ValueError("Symlink in Rust compiler cache")
+            if name == "tgrust.o" or (name.startswith("libtgrust") and name.endswith(".a")):
+                if not path.is_file():
+                    raise ValueError("Unexpected non-file final Rust output")
+                removals.append(path)
+    for path in removals:
+        path.unlink()
+    # Explicit postcondition: before Cargo, there must be no final archive/prelink
+    # even if a restored cache unexpectedly contained one.
+    for root, dirs, files in os.walk(directory, followlinks=False, onerror=walk_error):
+        if any(name == "tgrust.o" or (name.startswith("libtgrust") and name.endswith(".a"))
+               for name in dirs + files):
+            raise ValueError("Pre-existing final Rust archive was not removed")
+
+
+def prepare_compiler_target(directory, cache_hit):
+    # The isolated build target is the only directory a structurally corrupt
+    # restored compiler cache may invalidate. Never follow an alternate parent.
+    if directory.parent.resolve() != directory.parent:
+        raise ValueError("Rust compiler target parent is not canonical")
+    try:
+        prune_final(directory)
+    except ValueError:
+        if not cache_hit:
+            raise
+        print("Structurally invalid restored Rust compiler target; using a cold target.", flush=True)
+        if directory.is_symlink() or directory.is_file():
+            directory.unlink()
+        elif directory.is_dir():
+            shutil.rmtree(directory)
+        prune_final(directory)
+        return False
+    return cache_hit
 
 
 def build(abi, output_dir, host_tests, ndk_path=None):
@@ -126,6 +179,13 @@ def build(abi, output_dir, host_tests, ndk_path=None):
                ABIS=abi, ANDROID_NDK_HOME=str(ndk), ANDROID_NDK_ROOT=str(ndk), NDK_HOME=str(ndk), NDK_VERSION=NDK_VERSION)
     if not output("rustc", "--version", env=env).startswith(f"rustc {RUST_VERSION} "):
         raise ValueError("Wrong Rust compiler")
+    cache_key = os.environ.get("BANANA_RUST_CACHE_KEY", "")
+    require_cache = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
+    if ((require_cache or cache_key) and not re.fullmatch(r"[0-9a-f]{64}", cache_key)):
+        raise ValueError("Missing or malformed exact Rust compiler cache key")
+    cache_hit = bool(cache_key and os.environ.get("BANANA_RUST_CACHE_HIT") == "true")
+    target_dir = ROOT / "build/banana-rust-target" / abi
+    cache_hit = prepare_compiler_target(target_dir, cache_hit)
     output_dir.mkdir(parents=True, exist_ok=True)
     destination = output_dir / artifact_name(abi)
     if destination.exists():
@@ -146,8 +206,13 @@ def build(abi, output_dir, host_tests, ndk_path=None):
         with tempfile.TemporaryDirectory(prefix="rust-bundle-", dir=output_dir) as temporary:
             tmp = Path(temporary)
             native_env = dict(env, LIB_DIR=str(tmp / "lib"), INCLUDE_DIR=str(tmp / "include"),
-                              CARGO_TARGET_DIR=str(ROOT / "build/banana-rust-target" / abi))
-            run("bash", str(JNI / "prebuild/build_rust_bundle.sh"), cwd=JNI, env=native_env)
+                              CARGO_TARGET_DIR=str(target_dir))
+            try:
+                run("bash", str(JNI / "prebuild/build_rust_bundle.sh"), cwd=JNI, env=native_env)
+            except subprocess.CalledProcessError:
+                if cache_hit:
+                    print("Cached intermediate build failed; compiler error is not proven cache corruption. Failing closed.", flush=True)
+                raise
             archive = tmp / "lib" / abi / "libtgrust.a"
             patched_header = tmp / "include/mtproto_engine/mtproto_engine.h"
             if sha(patched_header) != expected_value["header_sha256"]:
@@ -162,15 +227,12 @@ def build(abi, output_dir, host_tests, ndk_path=None):
             (destination / "source.txt").write_text(record + "\n")
             manifest = dict(expected_value, archive_sha256=sha(destination / "libtgrust.a"),
                             source_record_sha256=sha(destination / "source.txt"), resolver_symbol=True)
-            cache_key = os.environ.get("BANANA_RUST_CACHE_KEY", "")
-            if cache_key and not re.fullmatch(r"[0-9a-f]{64}", cache_key):
-                raise ValueError("Malformed Rust compiler cache key")
             manifest["compiler_cache"] = {
-                "mode": ("hit" if os.environ.get("BANANA_RUST_CACHE_HIT") == "true" else "miss") if cache_key else "disabled",
+                "mode": ("hit" if cache_hit else "miss") if cache_key else "disabled",
                 "key": cache_key, "fresh_final_archive": True,
             }
             (destination / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-            validate_files(destination, abi)
+            validate_files(destination, abi, require_cache=require_cache)
             print(f"Verified ABI {ENGINE_ABI} bundle for {abi}: {manifest['archive_sha256']}")
     finally:
         run("git", "apply", "--reverse", str(PATCH), cwd=ENGINE)
@@ -180,7 +242,8 @@ def restore(abis, input_dir):
     # Validate every input before touching even one tracked archive.
     records = {}
     for abi in abis:
-        records[abi] = validate_files(input_dir / artifact_name(abi), abi)
+        records[abi] = validate_files(input_dir / artifact_name(abi), abi,
+                                      require_cache=os.environ.get("GITHUB_ACTIONS", "").lower() == "true")
     for abi in abis:
         archive = JNI / "prebuild/lib" / abi / "libtgrust.a"
         temporary = archive.with_suffix(".a.banana-tmp")

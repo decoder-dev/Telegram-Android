@@ -68,6 +68,14 @@ class RustBundleEvidenceTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bundle.validate_files(self.folder, self.abi)
 
+    def test_github_ci_requires_real_key_and_fresh_archive(self):
+        with self.assertRaises(ValueError):
+            bundle.validate_files(self.folder, self.abi, require_cache=True)
+        for mode in ("hit", "miss"):
+            self.write_metadata(dict(self.metadata, compiler_cache={
+                "mode": mode, "key": "a" * 64, "fresh_final_archive": True}))
+            self.assertTrue(bundle.validate_files(self.folder, self.abi, require_cache=True))
+
     def test_rejects_missing_archive(self):
         (self.folder / "libtgrust.a").unlink()
         with self.assertRaises(ValueError):

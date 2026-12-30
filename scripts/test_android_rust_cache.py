@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from android_rust_cache import directory_size, prune_final
+from android_rust_bundle import prepare_compiler_target
 
 
 class CompilerCacheTest(unittest.TestCase):
@@ -33,6 +34,30 @@ class CompilerCacheTest(unittest.TestCase):
             protected = private / "libtgrust.a"
             protected.write_bytes(b"should not be touched")
             (cache / "external").symlink_to(private, target_is_directory=True)
-            prune_final(cache)
+            with self.assertRaises(ValueError):
+                prune_final(cache)
             self.assertTrue(protected.is_file())
             self.assertEqual(directory_size(cache), 0)
+            self.assertFalse(prepare_compiler_target(cache, True))
+            self.assertFalse(cache.exists())
+            self.assertTrue(protected.is_file())
+
+    def test_restore_gap_is_closed_even_when_cache_contains_final(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve() / "target"
+            root.mkdir()
+            for name in ("libtgrust.a", "libtgrust-hash.a", "tgrust.o"):
+                (root / name).write_bytes(b"cached final output")
+            (root / "dependency.rlib").write_bytes(b"intermediate")
+            self.assertTrue(prepare_compiler_target(root, True))
+            self.assertEqual([p.name for p in root.iterdir()], ["dependency.rlib"])
+
+    def test_cold_invalid_target_fails_without_deletion(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d).resolve() / "target"
+            outside = Path(d).resolve() / "outside"
+            outside.mkdir()
+            target.symlink_to(outside, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                prepare_compiler_target(target, False)
+            self.assertTrue(target.is_symlink())
