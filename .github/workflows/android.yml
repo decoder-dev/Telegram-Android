@@ -130,9 +130,13 @@ jobs:
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           CMAKE_BUILD_PARALLEL_LEVEL: '2'
         run: python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.workers.max=2 -Pandroid.injected.build.abi=x86_64 :TMessagesProj_AppStandalone:assembleAfatDebug :TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest
+      - name: Compute remaining emulator action budget
+        id: emulator_budget
+        run: bash scripts/run-android-smoke-ci.sh --action-timeout >> "$GITHUB_OUTPUT"
       - name: Check a fresh emulator without signing in
         id: offline_ui
-        timeout-minutes: 75
+        if: success() && steps.emulator_budget.outcome == 'success'
+        timeout-minutes: ${{ fromJSON(steps.emulator_budget.outputs.minutes || '1') }}
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api }}

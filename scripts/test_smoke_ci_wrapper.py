@@ -62,3 +62,23 @@ class SmokeCiWrapperTest(unittest.TestCase):
 
     def test_shell_syntax(self):
         subprocess.run(["bash", "-n", str(WRAPPER)], check=True)
+
+    def test_action_timeout_reserves_time_before_boot(self):
+        for elapsed, expected in ((0,75),(1800,65),(5640,1),(5700,None)):
+            with self.subTest(elapsed=elapsed), tempfile.TemporaryDirectory() as temp:
+                env = dict(os.environ,
+                           BANANA_SMOKE_STARTED_EPOCH=str(int(time.time()) - elapsed))
+                # Freeze the shell's clock for exact minute boundaries.
+                root = Path(temp)
+                clock = root / "date"
+                clock.write_text("#!/bin/sh\nprintf '%s\\n' " + str(int(env["BANANA_SMOKE_STARTED_EPOCH"]) + elapsed) + "\n")
+                clock.chmod(0o755)
+                env["PATH"] = f"{root}:{os.environ['PATH']}"
+                result = subprocess.run(["bash", str(WRAPPER), "--action-timeout"],
+                                        cwd=root, env=env, capture_output=True, text=True)
+                if expected is None:
+                    self.assertNotEqual(result.returncode, 0)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.strip(), f"minutes={expected}")
+                self.assertFalse((root / "build").exists())

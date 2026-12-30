@@ -8,6 +8,18 @@ elapsed=$((now - BANANA_SMOKE_STARTED_EPOCH))
 ((elapsed >= 0))
 # 105-minute job: leave at least 10 minutes for emulator teardown/evidence upload.
 remaining=$((95 * 60 - elapsed))
+# The action itself can consume time downloading/booting an image before this
+# script starts. Bound that complete step using the same deadline.
+if [[ "${1:-}" == --action-timeout ]]; then
+  minutes=$((remaining / 60))
+  ((minutes <= 75)) || minutes=75
+  if ((minutes <= 0)); then
+    echo 'No emulator action budget remaining before diagnostic reserve.' >&2
+    exit 1
+  fi
+  printf 'minutes=%s\n' "$minutes"
+  exit 0
+fi
 cap=$((68 * 60))
 ((remaining <= cap)) || remaining=$cap
 # Keep the runner's evidence directory untouched until the Python empty-dir
