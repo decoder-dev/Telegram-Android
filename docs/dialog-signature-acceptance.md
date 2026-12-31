@@ -80,8 +80,15 @@ metadata layout, full original filename/type in the native accessibility node,
 within-viewport document shape, actual reply layout, and disjoint measured
 48dp menu and action targets. Four screenshots per API capture actual cells and
 accessory in Classic White, Banana Cream, Banana Graphite, Classic Black;
-the final two use a narrow 300dp dialog and large chat typography, with mirrored
-RTL layout in the final palette. This is not a screenshot of a complete chat
+the final two use an at-most-300dp measured pane and large chat typography,
+with mirrored RTL layout in the final palette. The fixture waits for the actual
+pane width before production cell binding, using Telegram's supported synthetic
+preview width contract (both MessageObject and ChatMessageCell), not assuming
+a Dialog width changes global display metrics. The measured parent and cell widths
+must match, and the original bubble-fit assertion is retained. Every UI operation
+and capture is bounded; the actual attached document, reply and business geometry
+must remain identical across two rendered frames before assertions/capture. No
+global looper idle or fixed delay establishes success. This is not a screenshot of a complete chat
 screen and does not claim localized RTL voice or system-wide XL type.
 
 Strict CI now requires 111 distinct native cases per API (formerly 107; three

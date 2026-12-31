@@ -122,7 +122,7 @@ class AndroidQaEvidenceTest(unittest.TestCase):
         self.assertNotIn("org.telegram.banana.BananaLiveChatTest",suite)
         self.assertNotIn("org.telegram.banana.BananaTestServerProbe",suite)
         fixture=(root/"TMessagesProj_AppStandalone/src/androidTest/java/org/telegram/banana/DialogSignatureFixtureTest.java").read_text()
-        self.assertIn('new File(dir,"signature-"+PALETTES[n]+".png")',fixture)
+        self.assertIn('new File(dir,"signature-"+palette+".png")',fixture)
         self.assertEqual({name for name in REQUIRED if name.startswith("signature-")},
                          {"signature-Classic White.png","signature-Banana Cream.png","signature-Banana Graphite.png","signature-Classic Black.png"})
 

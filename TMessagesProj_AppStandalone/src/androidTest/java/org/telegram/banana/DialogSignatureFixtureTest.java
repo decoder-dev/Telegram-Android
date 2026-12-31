@@ -5,11 +5,14 @@ import android.app.Instrumentation;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.widget.LinearLayout;
@@ -35,6 +38,13 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
@@ -44,6 +54,215 @@ public class DialogSignatureFixtureTest {
     private static final long PEER=40000000042L;
     private static final String FILE="Quarterly-архив-مستند-very-long-filename-with-signature-and-build-metadata.pdf";
     private static final String[] PALETTES={"Classic White","Banana Cream","Banana Graphite","Classic Black"};
+
+    private static final long MAIN_TIMEOUT_MS=15000, IO_TIMEOUT_MS=15000, FIXTURE_TIMEOUT_MS=30000;
+
+    private static void phase(Instrumentation i,String name) {
+        Bundle status=new Bundle();
+        status.putString("stream","[Dialog signature] "+name+" at "+SystemClock.uptimeMillis()+"ms\n");
+        i.sendStatus(2,status);
+    }
+
+    private static <T> T result(FutureTask<T> task,long timeout,String operation,boolean interrupt) {
+        try {return task.get(timeout,TimeUnit.MILLISECONDS);}
+        catch(TimeoutException e) {
+            task.cancel(interrupt);
+            throw new AssertionError("Timed out waiting for "+operation+" after "+timeout+"ms",e);
+        } catch(InterruptedException e) {
+            task.cancel(interrupt);Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted waiting for "+operation,e);
+        } catch(ExecutionException e) {
+            Throwable cause=e.getCause();
+            if(cause instanceof AssertionError)throw (AssertionError)cause;
+            if(cause instanceof RuntimeException)throw (RuntimeException)cause;
+            throw new AssertionError(operation+" failed",cause);
+        }
+    }
+
+    // Do not wait for unrelated launch/theme/HWUI or looper idleness. Every
+    // actual UI operation, including cleanup, has a finite deadline.
+    private static <T> T mainCall(Callable<T> operation,long timeout,String description) {
+        FutureTask<T> task=new FutureTask<>(operation);
+        assertTrue("Unable to post "+description,new Handler(Looper.getMainLooper()).post(task));
+        return result(task,timeout,description,false);
+    }
+
+    private static void onMain(String description,Runnable operation) {
+        mainCall(()->{operation.run();return null;},MAIN_TIMEOUT_MS,description);
+    }
+
+    private static <T> T ioCall(String description,Callable<T> operation) {
+        FutureTask<T> task=new FutureTask<>(operation);
+        Thread worker=new Thread(task,"qa-dialog-signature");worker.setDaemon(true);worker.start();
+        return result(task,IO_TIMEOUT_MS,description,true);
+    }
+
+    private static long remaining(long deadline,String description) {
+        long value=deadline-SystemClock.uptimeMillis();
+        assertTrue("Timed out waiting for "+description,value>0);
+        return value;
+    }
+
+    private static LaunchActivity awaitHost(Instrumentation i) {
+        ioCall("launch unsigned activity",()->{
+            i.getTargetContext().startActivity(new Intent(i.getTargetContext(),LaunchActivity.class)
+                    .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return null;
+        });
+        long deadline=SystemClock.uptimeMillis()+60000;
+        while(SystemClock.uptimeMillis()<deadline) {
+            LaunchActivity host=mainCall(()->{
+                LaunchActivity a=LaunchActivity.instance;
+                if(a==null||a.isFinishing()||!a.hasWindowFocus()||a.getWindow()==null||
+                        !a.getWindow().getDecorView().isLaidOut())return null;
+                return a;
+            },Math.min(MAIN_TIMEOUT_MS,remaining(deadline,"unsigned activity")),"unsigned activity");
+            if(host!=null)return host;
+            SystemClock.sleep(Math.min(50,Math.max(0,deadline-SystemClock.uptimeMillis())));
+        }
+        throw new AssertionError("Unsigned fixture activity did not become visible");
+    }
+
+    private static int awaitPaneWidth(Dialog dialog,LinearLayout pane,String description) {
+        long deadline=SystemClock.uptimeMillis()+FIXTURE_TIMEOUT_MS;
+        while(SystemClock.uptimeMillis()<deadline) {
+            int width=mainCall(()->{
+                if(dialog==null||!dialog.isShowing()||dialog.getWindow()==null||
+                        !dialog.getWindow().getDecorView().hasWindowFocus()||!laidOut(pane))return 0;
+                return pane.getWidth();
+            },Math.min(MAIN_TIMEOUT_MS,remaining(deadline,description)),description+" measured pane");
+            if(width>0)return width;
+            SystemClock.sleep(Math.min(50,Math.max(0,deadline-SystemClock.uptimeMillis())));
+        }
+        throw new AssertionError("Actual dialog pane did not lay out: "+description);
+    }
+
+    private static boolean laidOut(View view) {
+        return view!=null&&view.isAttachedToWindow()&&view.isShown()&&view.isLaidOut()&&
+                !view.isLayoutRequested()&&view.getWidth()>0&&view.getHeight()>0;
+    }
+
+    private static void geometry(StringBuilder result,View view) {
+        result.append(view.getLeft()).append(':').append(view.getTop()).append(':')
+                .append(view.getRight()).append(':').append(view.getBottom()).append(':')
+                .append(view.getTranslationX()).append(':').append(view.getTranslationY()).append(':')
+                .append(view.getAlpha()).append(';');
+    }
+
+    /** Actual bound production cell/layout geometry, not a timer or a proxy mock. Must run on main. */
+    private static String fixtureSnapshot(Dialog dialog,ChatMessageCell doc,ChatMessageCell reply,BusinessBotButton bar) {
+        if(dialog==null||!dialog.isShowing()||dialog.getWindow()==null)return null;
+        View decor=dialog.getWindow().getDecorView();
+        if(!decor.isAttachedToWindow()||!decor.hasWindowFocus()||!decor.isLaidOut()||
+                !laidOut(doc)||!laidOut(reply)||!laidOut(bar))return null;
+        if(doc.getMessageObject()==null||reply.getMessageObject()==null||
+                doc.getMessageObject().getId()!=-101||reply.getMessageObject().getId()!=-102||
+                doc.getParentWidth()!=doc.getWidth()||reply.getParentWidth()!=reply.getWidth())return null;
+        Layout title=(Layout)field(doc,"docTitleLayout"),info=(Layout)field(doc,"infoLayout");
+        Layout quote=reply.replyTextLayout;
+        if(title==null||info==null||quote==null||title.getLineCount()==0||info.getLineCount()==0||
+                quote.getLineCount()==0||doc.getBackgroundDrawableRight()<=doc.getBackgroundDrawableLeft())return null;
+        View action=(View)field(bar,"pauseButton"),menu=(View)field(bar,"menuView"),text=(View)field(bar,"textLayout");
+        if(!laidOut(action)||!laidOut(menu)||!laidOut(text))return null;
+        StringBuilder stamp=new StringBuilder();
+        for(View view:new View[]{decor,doc,reply,bar,action,menu,text})geometry(stamp,view);
+        stamp.append(doc.getBackgroundDrawableLeft()).append(':').append(doc.getBackgroundDrawableRight()).append(';');
+        for(Layout layout:new Layout[]{title,info,quote}) {
+            stamp.append(layout.getWidth()).append(':').append(layout.getHeight()).append(':')
+                    .append(layout.getLineCount()).append(':').append(layout.getText()).append(';');
+        }
+        return stamp.toString();
+    }
+
+    /** Require real draws/commits in this dialog window, no global idle sync. */
+    private static void awaitRenderedFrame(Dialog dialog,long deadline,String description) {
+        CountDownLatch drawn=new CountDownLatch(1);
+        Runnable callback=drawn::countDown;
+        AtomicReference<ViewTreeObserver> observerRef=new AtomicReference<>();
+        AtomicReference<ViewTreeObserver.OnDrawListener> listenerRef=new AtomicReference<>();
+        Throwable failure=null;
+        try {
+            mainCall(()->{
+                assertTrue("Screenshot dialog must still be showing",dialog.isShowing());
+                View view=dialog.getWindow().getDecorView();
+                assertTrue("Screenshot window must be attached",view.isAttachedToWindow());
+                ViewTreeObserver observer=view.getViewTreeObserver();observerRef.set(observer);
+                assertTrue(observer.isAlive());
+                if(view.isHardwareAccelerated())observer.registerFrameCommitCallback(callback);
+                else {
+                    ViewTreeObserver.OnDrawListener listener=()->view.post(callback);
+                    listenerRef.set(listener);observer.addOnDrawListener(listener);
+                }
+                view.invalidate();return null;
+            },Math.min(MAIN_TIMEOUT_MS,remaining(deadline,description)),"schedule frame "+description);
+            assertTrue("No actual rendered fixture frame: "+description,
+                    drawn.await(Math.min(IO_TIMEOUT_MS,remaining(deadline,description)),TimeUnit.MILLISECONDS));
+        } catch(InterruptedException e) {
+            Thread.currentThread().interrupt();AssertionError error=new AssertionError("Interrupted render frame "+description,e);
+            failure=error;throw error;
+        } catch(RuntimeException|AssertionError e) {
+            failure=e;throw e;
+        } finally {
+            try {
+                onMain("remove frame callback "+description,()->{
+                    ViewTreeObserver observer=observerRef.get();
+                    if(observer!=null&&observer.isAlive()) {
+                        ViewTreeObserver.OnDrawListener listener=listenerRef.get();
+                        if(listener!=null)observer.removeOnDrawListener(listener);
+                        else observer.unregisterFrameCommitCallback(callback);
+                    }
+                });
+            } catch(RuntimeException|AssertionError cleanup) {
+                if(failure!=null)failure.addSuppressed(cleanup);else throw cleanup;
+            }
+        }
+    }
+
+    private static String awaitStableFixture(Dialog dialog,ChatMessageCell doc,ChatMessageCell reply,BusinessBotButton bar,String description) {
+        long deadline=SystemClock.uptimeMillis()+FIXTURE_TIMEOUT_MS;
+        Callable<String> snapshot=()->fixtureSnapshot(dialog,doc,reply,bar);
+        while(SystemClock.uptimeMillis()<deadline) {
+            String before=mainCall(snapshot,Math.min(MAIN_TIMEOUT_MS,remaining(deadline,description)),description+" layout readiness");
+            if(before!=null) {
+                awaitRenderedFrame(dialog,deadline,description+" first");
+                String after=mainCall(snapshot,Math.min(MAIN_TIMEOUT_MS,remaining(deadline,description)),description+" first frame layout");
+                if(before.equals(after)) {
+                    awaitRenderedFrame(dialog,deadline,description+" second");
+                    String settled=mainCall(snapshot,Math.min(MAIN_TIMEOUT_MS,remaining(deadline,description)),description+" second frame layout");
+                    if(after.equals(settled))return settled;
+                }
+            }
+            // Poll only for actual local readiness; time passing never succeeds.
+            SystemClock.sleep(Math.min(50,Math.max(0,deadline-SystemClock.uptimeMillis())));
+        }
+        throw new AssertionError("Fixture document/reply/business geometry did not settle across actual frames: "+description);
+    }
+
+    private static void shot(Instrumentation i,String palette) {
+        File dir=i.getTargetContext().getExternalFilesDir("banana-smoke");
+        assertNotNull(dir);assertTrue(dir.isDirectory()||dir.mkdirs());
+        File finalFile=new File(dir,"signature-"+palette+".png");
+        File temporary=new File(dir,"signature-"+palette+".png.partial");
+        AtomicBoolean abandoned=new AtomicBoolean();
+        try {
+            ioCall(palette+" actual screenshot",()->{
+                Bitmap bitmap=i.getUiAutomation().takeScreenshot();assertNotNull(bitmap);
+                try {
+                    if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
+                    try(FileOutputStream out=new FileOutputStream(temporary)) {
+                        assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));
+                    }
+                    if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
+                    return null;
+                } finally {
+                    bitmap.recycle();if(abandoned.get())temporary.delete();
+                }
+            });
+            assertTrue("Publish only the completed actual screenshot",temporary.renameTo(finalFile));
+        } catch(RuntimeException|AssertionError e) {
+            abandoned.set(true);temporary.delete();throw e;
+        }
+    }
 
     private static Object field(Object object,String name) {
         try {
@@ -72,8 +291,16 @@ public class DialogSignatureFixtureTest {
         return result;
     }
 
-    private static ChatMessageCell cell(LaunchActivity host,LinearLayout parent,MessageObject message,boolean near) {
+    private static ChatMessageCell cell(LaunchActivity host,LinearLayout parent,MessageObject message,boolean near,int paneWidth) {
+        // Match the supported production MessagePreviewParams/MessagePreviewView
+        // layout contract. A narrow Dialog alone does not override global display width.
+        assertEquals("Bind against the actually measured preview pane",paneWidth,parent.getWidth());
+        message.preview=true;
+        message.parentWidth=paneWidth;
+        message.resetLayout();
+        message.forceUpdate=true;
         ChatMessageCell cell=new ChatMessageCell(host,0);
+        cell.parentWidth=paneWidth;
         cell.setDelegate(new ChatMessageCell.ChatMessageCellDelegate(){});
         parent.addView(cell,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
         cell.setMessageObject(message,null,near,near,false);
@@ -101,18 +328,9 @@ public class DialogSignatureFixtureTest {
 
     @Test public void productionDocumentReplyAndBusinessTargetsRenderInEveryPalette() throws Exception {
         Instrumentation i=InstrumentationRegistry.getInstrumentation();
-        i.runOnMainSync(ApplicationLoader::postInitApplication);
+        onMain("initialize application",ApplicationLoader::postInitApplication);
         assertFalse(UserConfig.getInstance(0).isClientActivated());
-        i.getTargetContext().startActivity(new Intent(i.getTargetContext(),LaunchActivity.class)
-                .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        LaunchActivity host=null;
-        for(int attempt=0;attempt<300 && host==null;attempt++) {
-            LaunchActivity a=LaunchActivity.instance;
-            if(a!=null && !a.isFinishing() && a.hasWindowFocus())host=a;
-            else SystemClock.sleep(100);
-        }
-        assertNotNull(host);
-        final LaunchActivity activity=host;
+        final LaunchActivity activity=awaitHost(i);
         final Theme.ThemeInfo original=Theme.getActiveTheme();
         final int previousStyle=SharedConfig.getMessageStyle(),previousSize=SharedConfig.fontSize;
         final boolean previousRtl=LocaleController.isRTL;
@@ -124,39 +342,51 @@ public class DialogSignatureFixtureTest {
                 AtomicReference<Dialog> dialog=new AtomicReference<>();
                 AtomicReference<ChatMessageCell> docCell=new AtomicReference<>(),replyCell=new AtomicReference<>();
                 AtomicReference<BusinessBotButton> business=new AtomicReference<>();
-                i.runOnMainSync(()->{
-                    Theme.applyTheme(Theme.getTheme(PALETTES[n]));
-                    SharedConfig.setMessageStyle(SharedConfig.MESSAGE_STYLE_BUBBLES);
-                    SharedConfig.fontSize=n>=2?24:16;
-                    LocaleController.isRTL=n==3;
-                    Theme.createChatResources(activity,false);
-                    LinearLayout container=new LinearLayout(activity);
-                    container.setOrientation(LinearLayout.VERTICAL);
-                    container.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-                    container.setLayoutDirection(n==3?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
-                    Bundle args=new Bundle();args.putLong("user_id",PEER);
-                    ChatActivity chat=new ChatActivity(args);chat.setCurrentAccount(0);
-                    BusinessBotButton bar=new BusinessBotButton(activity,chat,null);
-                    container.addView(bar,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,AndroidUtilities.dp(56)));
-                    business.set(bar);
-                    MessageObject doc=message(-101,"",false,file);
-                    docCell.set(cell(activity,container,doc,true));
-                    MessageObject reply=message(-102,"Local reply to the document",true,null);
-                    reply.replyMessageObject=doc;
-                    TLRPC.TL_messageReplyHeader header=new TLRPC.TL_messageReplyHeader();
-                    header.reply_to_msg_id=-101;reply.messageOwner.reply_to=header;
-                    reply.messageOwner.flags|=TLRPC.MESSAGE_FLAG_REPLY;
-                    replyCell.set(cell(activity,container,reply,false));
-                    Dialog d=new Dialog(activity);
-                    d.requestWindowFeature(Window.FEATURE_NO_TITLE);d.setContentView(container);d.show();
-                    d.getWindow().setLayout(n>=2?AndroidUtilities.dp(300):ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
-                    dialog.set(d);
-                });
+                AtomicReference<LinearLayout> pane=new AtomicReference<>();
+                phase(i,PALETTES[n]+" setup");
                 try {
-                    i.waitForIdleSync();SystemClock.sleep(650);
-                    i.runOnMainSync(()->{
+                    onMain(PALETTES[n]+" setup",()->{
+                        Theme.applyTheme(Theme.getTheme(PALETTES[n]));
+                        SharedConfig.setMessageStyle(SharedConfig.MESSAGE_STYLE_BUBBLES);
+                        SharedConfig.fontSize=n>=2?24:16;
+                        LocaleController.isRTL=n==3;
+                        Theme.createChatResources(activity,false);
+                        LinearLayout container=new LinearLayout(activity);pane.set(container);
+                        container.setOrientation(LinearLayout.VERTICAL);
+                        container.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                        container.setLayoutDirection(n==3?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
+                        Bundle args=new Bundle();args.putLong("user_id",PEER);
+                        ChatActivity chat=new ChatActivity(args);chat.setCurrentAccount(0);
+                        BusinessBotButton bar=new BusinessBotButton(activity,chat,null);
+                        container.addView(bar,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,AndroidUtilities.dp(56)));
+                        business.set(bar);
+                        Dialog d=new Dialog(activity);dialog.set(d);
+                        d.requestWindowFeature(Window.FEATURE_NO_TITLE);d.setContentView(container);d.show();
+                        d.getWindow().setLayout(n>=2?AndroidUtilities.dp(300):ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+                    });
+                    final int paneWidth=awaitPaneWidth(dialog.get(),pane.get(),PALETTES[n]);
+                    if(n>=2)assertTrue("Narrow preview pane must be at most 300dp",paneWidth<=AndroidUtilities.dp(300));
+                    phase(i,PALETTES[n]+" measured pane "+paneWidth+"px");
+                    onMain(PALETTES[n]+" bind production preview cells",()->{
+                        LinearLayout container=pane.get();
+                        MessageObject doc=message(-101,"",false,file);
+                        docCell.set(cell(activity,container,doc,true,paneWidth));
+                        MessageObject reply=message(-102,"Local reply to the document",true,null);
+                        reply.replyMessageObject=doc;
+                        TLRPC.TL_messageReplyHeader header=new TLRPC.TL_messageReplyHeader();
+                        header.reply_to_msg_id=-101;reply.messageOwner.reply_to=header;
+                        reply.messageOwner.flags|=TLRPC.MESSAGE_FLAG_REPLY;
+                        replyCell.set(cell(activity,container,reply,false,paneWidth));
+                    });
+                    String stable=awaitStableFixture(dialog.get(),docCell.get(),replyCell.get(),business.get(),PALETTES[n]);
+                    phase(i,PALETTES[n]+" real frames settled");
+                    onMain(PALETTES[n]+" verify actual cells",()->{
                         ChatMessageCell doc=docCell.get(),reply=replyCell.get();
+                        assertEquals("Actual fixture must retain visible rendered geometry",stable,fixtureSnapshot(dialog.get(),doc,reply,business.get()));
                         assertNotNull(doc.getMessageObject());assertNotNull(reply.getMessageObject());
+                        assertEquals("Document cell must use the measured preview width",paneWidth,doc.getParentWidth());
+                        assertEquals("Reply cell must use the measured preview width",paneWidth,reply.getParentWidth());
+                        assertEquals(paneWidth,doc.getWidth());assertEquals(paneWidth,reply.getWidth());
                         Layout title=(Layout)field(doc,"docTitleLayout"),info=(Layout)field(doc,"infoLayout");
                         assertNotNull(title);assertNotNull(info);
                         assertTrue(title.getLineCount()<=2);assertEquals(1,info.getLineCount());
@@ -175,24 +405,24 @@ public class DialogSignatureFixtureTest {
                         disjoint(action,menu);disjoint(text,action);disjoint(text,menu);
                         assertNotNull(menu.getContentDescription());
                     });
+                    phase(i,PALETTES[n]+" native assertions passed");
                     if(!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true"))) {
-                        File dir=i.getTargetContext().getExternalFilesDir("banana-smoke");
-                        assertNotNull(dir);assertTrue(dir.isDirectory()||dir.mkdirs());
-                        Bitmap bitmap=i.getUiAutomation().takeScreenshot();assertNotNull(bitmap);
-                        try(FileOutputStream out=new FileOutputStream(new File(dir,"signature-"+PALETTES[n]+".png"))) {
-                            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));
-                        } finally {bitmap.recycle();}
+                        shot(i,PALETTES[n]);
+                        phase(i,PALETTES[n]+" screenshot complete");
                     }
-                } finally {i.runOnMainSync(()->dialog.get().dismiss());}
+                } finally {
+                    onMain(PALETTES[n]+" dismiss fixture",()->{Dialog d=dialog.get();if(d!=null&&d.isShowing())d.dismiss();});
+                }
             }
         } finally {
-            i.runOnMainSync(()->{
-                LocaleController.isRTL=previousRtl;SharedConfig.fontSize=previousSize;
-                SharedConfig.setMessageStyle(previousStyle);
-                if(original!=null)Theme.applyTheme(original);
-                Theme.createChatResources(activity,false);activity.finish();
-            });
-            file.delete();
+            try {
+                onMain("restore fixture state and finish activity",()->{
+                    LocaleController.isRTL=previousRtl;SharedConfig.fontSize=previousSize;
+                    SharedConfig.setMessageStyle(previousStyle);
+                    if(original!=null)Theme.applyTheme(original);
+                    Theme.createChatResources(activity,false);activity.finish();
+                });
+            } finally {file.delete();}
         }
     }
 }
