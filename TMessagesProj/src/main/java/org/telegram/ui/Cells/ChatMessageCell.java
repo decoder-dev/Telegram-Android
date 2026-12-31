@@ -1313,6 +1313,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (documentAttachType != DOCUMENT_ATTACH_TYPE_DOCUMENT || drawPhotoImage || drawPkPass
                 || hasLinkPreview || currentMessageObject == null || currentMessageObject.isOutOwner()
                 || currentMessageObject.type != MessageObject.TYPE_FILE || isCompactMode()
+                || currentMessagesGroup != null || currentPosition != null || Theme.isAnimatingColor()
+                || Color.alpha(getThemedColor(Theme.key_chat_inBubble)) != 255
+                || Color.alpha(getThemedColor(Theme.key_chat_inBubbleSelected)) != 255
+                || Color.alpha(getThemedColor(Theme.key_chat_inLoader)) != 255
+                || Color.alpha(getThemedColor(Theme.key_chat_inLoaderSelected)) != 255
                 || (resourcesProvider != null && !resourcesProvider.usesUnmodifiedChatPalette())) return false;
         final Theme.ThemeInfo theme = Theme.getActiveTheme();
         return theme != null && theme.assetName != null && theme.pathToFile == null
@@ -1322,7 +1327,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     private int documentInk(int role, int ink, int surface) {
         if (documentInk == null) documentInk = new BananaDocumentInk();
-        return documentInk.get(role, ink, surface);
+        return documentInk.get(role, ink, surface, hasSelectionOverlay() ? getSelectionOverlayColor() : 0);
     }
 
     int otherX;

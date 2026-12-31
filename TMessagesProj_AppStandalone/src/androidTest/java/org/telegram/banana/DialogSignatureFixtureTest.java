@@ -431,7 +431,7 @@ public class DialogSignatureFixtureTest {
         } finally {flat.recycle();}
     }
 
-    private static Ink[] visibleInk(ChatMessageCell doc,ChatMessageCell reply,BusinessBotButton bar) {
+    private static Ink[] visibleInk(ChatMessageCell doc,ChatMessageCell reply,BusinessBotButton bar,boolean pressed) {
         Layout title=(Layout)field(doc,"docTitleLayout"),info=(Layout)field(doc,"infoLayout");
         int bx=(int)field(doc,"buttonX"),by=(int)field(doc,"buttonY");
         int tx=bx+AndroidUtilities.dp(53);
@@ -446,11 +446,19 @@ public class DialogSignatureFixtureTest {
         assertFalse("Outgoing reply must draw its normal bubble",reply.getMessageObject().shouldDrawWithoutBackground());
         int quoteX=reply.replyStartX-AndroidUtilities.dp(1)-(int)field(reply,"replyNameOffset")+AndroidUtilities.dp(10);
         int quoteY=reply.replyStartY+AndroidUtilities.dp(3);
-        int bubble=Theme.getColor(Theme.key_chat_inBubble),loader=Theme.getColor(Theme.key_chat_inLoader);
-        int name=BananaDocumentInk.resolve(Theme.getColor(Theme.key_chat_inFileNameText),bubble,4.7);
-        int metadata=BananaDocumentInk.resolve(Theme.getColor(Theme.key_chat_inFileInfoText),bubble,4.7);
-        int menu=BananaDocumentInk.resolve(Theme.getColor(Theme.key_chat_inMenu),bubble,3.2);
-        int glyph=BananaDocumentInk.resolve(Theme.getColor(Theme.key_chat_inMediaIcon),loader,3.2);
+        int bubble=doc.getThemedColor(Theme.key_chat_inBubble);
+        int loader=doc.getThemedColor(pressed?Theme.key_chat_inLoaderSelected:Theme.key_chat_inLoader);
+        int selectedOverlay=doc.getThemedColor(Theme.key_chat_inBubbleSelectedOverlay);
+        if(selectedOverlay==0xffff0000)selectedOverlay=0;
+        assertEquals("Actual solid PDF preview surface required",255,Color.alpha(bubble));
+        assertEquals("Actual solid PDF radial control required",255,Color.alpha(loader));
+        int name=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inFileNameText),bubble,selectedOverlay,4.7);
+        int metadata=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inFileInfoText),bubble,selectedOverlay,4.7);
+        int menu=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inMenu),bubble,selectedOverlay,3.2);
+        int glyph=BananaDocumentInk.resolve(doc.getThemedColor(pressed?Theme.key_chat_inMediaIconSelected:Theme.key_chat_inMediaIcon),loader,selectedOverlay,3.2);
+        // The official preview parent draws content after the underlying cell selection pass.
+        // Its normal/pressed glyph is still measured against its actual own loader.
+        if(pressed&&selectedOverlay!=0)bubble=androidx.core.graphics.ColorUtils.compositeColors(selectedOverlay,bubble);
         return new Ink[]{
                 new Ink("PDF filename",doc,tx+offset,ty,title.getWidth(),title.getHeight(),name).onSurface(bubble,4.5),
                 new Ink("PDF metadata",doc,tx,iy,info.getWidth(),info.getHeight(),metadata).onSurface(bubble,4.5),
@@ -458,14 +466,14 @@ public class DialogSignatureFixtureTest {
                         AndroidUtilities.dp(24),AndroidUtilities.dp(24),menu).onSurface(bubble,3.0),
                 new Ink("PDF glyph on circular control",doc,bx+AndroidUtilities.dp(12),by+AndroidUtilities.dp(12),
                         AndroidUtilities.dp(20),AndroidUtilities.dp(20),glyph).onSurface(loader,3.0),
-                new Ink("PDF transfer control",doc,bx,by,AndroidUtilities.dp(44),AndroidUtilities.dp(44),Theme.getColor(Theme.key_chat_inLoader)),
+                new Ink("PDF transfer control",doc,bx,by,AndroidUtilities.dp(44),AndroidUtilities.dp(44),loader),
                 new Ink("Outgoing reply body",reply,reply.textX,reply.textY,reply.getWidth()-reply.textX,reply.getMessageObject().textHeight(),Theme.getColor(Theme.key_chat_messageTextOut)),
                 new Ink("Reply author",reply,quoteX,quoteY,quoteAuthor.getWidth(),quoteAuthor.getHeight(),quoteAuthor.getPaint().getColor()),
                 new Ink("Business bot title",botTitle,0,0,botTitle.getWidth(),botTitle.getHeight(),botTitle.getPaint().getColor())
         };
     }
 
-    private static ChatMessageCell cell(LaunchActivity host,LinearLayout parent,MessageObject message,boolean near,int paneWidth) {
+    private static ChatMessageCell cell(LaunchActivity host,LinearLayout parent,MessageObject message,boolean near,int paneWidth,Theme.ResourcesProvider provider) {
         // Match the supported production MessagePreviewParams/MessagePreviewView
         // layout contract. A narrow Dialog alone does not override global display width.
         assertEquals("Bind against the actually measured preview pane",paneWidth,parent.getWidth());
@@ -473,7 +481,7 @@ public class DialogSignatureFixtureTest {
         message.parentWidth=paneWidth;
         message.resetLayout();
         message.forceUpdate=true;
-        ChatMessageCell cell=new ChatMessageCell(host,0);
+        ChatMessageCell cell=new ChatMessageCell(host,0,false,null,provider);
         cell.parentWidth=paneWidth;
         cell.setDelegate(new ChatMessageCell.ChatMessageCellDelegate(){});
         parent.addView(cell,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -525,6 +533,7 @@ public class DialogSignatureFixtureTest {
                 AtomicReference<ChatMessageCell> docCell=new AtomicReference<>(),replyCell=new AtomicReference<>();
                 AtomicReference<BusinessBotButton> business=new AtomicReference<>();
                 AtomicReference<LinearLayout> pane=new AtomicReference<>();
+                AtomicReference<Theme.ResourcesProvider> provider=new AtomicReference<>();
                 phase(i,PALETTES[n]+" setup");
                 try {
                     onMain(PALETTES[n]+" setup",()->{
@@ -539,6 +548,8 @@ public class DialogSignatureFixtureTest {
                         container.setLayoutDirection(n==3?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
                         Bundle args=new Bundle();args.putLong("user_id",PEER);
                         ChatActivity chat=new ChatActivity(args);chat.setCurrentAccount(0);
+                        provider.set(chat.new ThemeDelegate());
+                        assertTrue("Fixture must use unmodified native chat theme delegate",provider.get().usesUnmodifiedChatPalette());
                         BusinessBotButton bar=new BusinessBotButton(activity,chat,null);
                         bar.set(PEER,BOT,null,0);
                         container.addView(bar,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,AndroidUtilities.dp(56)));
@@ -553,16 +564,23 @@ public class DialogSignatureFixtureTest {
                     onMain(PALETTES[n]+" bind production preview cells",()->{
                         LinearLayout container=pane.get();
                         MessageObject doc=message(101,"",false,file,null);
-                        docCell.set(cell(activity,container,doc,true,paneWidth));
+                        docCell.set(cell(activity,container,doc,true,paneWidth,provider.get()));
                         MessageObject reply=message(102,REPLY,true,null,doc);
-                        replyCell.set(cell(activity,container,reply,false,paneWidth));
+                        replyCell.set(cell(activity,container,reply,false,paneWidth,provider.get()));
                     });
                     String stable=awaitStableFixture(dialog.get(),docCell.get(),replyCell.get(),business.get(),PALETTES[n]);
                     phase(i,PALETTES[n]+" real frames settled");
                     boolean publish=!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true"));
-                    Ink[] ink=mainCall(()->visibleInk(docCell.get(),replyCell.get(),business.get()),MAIN_TIMEOUT_MS,"actual viewport ink regions");
+                    Ink[] ink=mainCall(()->visibleInk(docCell.get(),replyCell.get(),business.get(),false),MAIN_TIMEOUT_MS,"actual viewport ink regions");
                     shot(i,PALETTES[n],ink,publish);
                     phase(i,PALETTES[n]+(publish?" screenshot complete":" actual pixels verified"));
+                    // Keep the published normal screenshot. Verify the native pressed state
+                    // on an additional actual frame without creating new required PNGs.
+                    onMain(PALETTES[n]+" highlight actual document",()->docCell.get().setHighlighted(true));
+                    awaitStableFixture(dialog.get(),docCell.get(),replyCell.get(),business.get(),PALETTES[n]+" selected preview");
+                    Ink[] pressedInk=mainCall(()->visibleInk(docCell.get(),replyCell.get(),business.get(),true),MAIN_TIMEOUT_MS,"actual pressed ink regions");
+                    shot(i,PALETTES[n],pressedInk,false);
+                    onMain(PALETTES[n]+" clear document highlight",()->docCell.get().setHighlighted(false));
                     onMain(PALETTES[n]+" verify actual cells",()->{
                         ChatMessageCell doc=docCell.get(),reply=replyCell.get();
                         assertEquals("Actual fixture must retain visible rendered geometry",stable,fixtureSnapshot(dialog.get(),doc,reply,business.get()));
