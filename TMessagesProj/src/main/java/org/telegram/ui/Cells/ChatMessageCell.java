@@ -12224,7 +12224,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         int metadataWidth = (int) Math.ceil(paint.measureText(label));
         int progressWidth = (int) Math.ceil(paint.measureText("000.0 mm / " + fileSize));
         int width = Math.max(dp(1), Math.min(maxWidth - dp(30), Math.max(metadataWidth, progressWidth)));
-        CharSequence displayed = TextUtils.ellipsize(label, paint, width, TextUtils.TruncateAt.END);
+        // The type identifies the file even when the filename above is elided.
+        // Never discard a fitting extension just to show a size fragment: a
+        // truncated numeric size would be misleading. Both values remain in AX.
+        CharSequence displayed;
+        if (metadataWidth <= width) {
+            displayed = label;
+        } else if (!TextUtils.isEmpty(extension)) {
+            displayed = TextUtils.ellipsize(extension, paint, width, TextUtils.TruncateAt.END);
+        } else {
+            displayed = TextUtils.ellipsize(fileSize, paint, width, TextUtils.TruncateAt.END);
+        }
         return new StaticLayout(displayed, paint, width + dp(6), Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
     }
 

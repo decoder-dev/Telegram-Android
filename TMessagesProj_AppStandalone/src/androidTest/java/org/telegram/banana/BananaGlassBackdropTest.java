@@ -72,6 +72,18 @@ public class BananaGlassBackdropTest {
         android.text.StaticLayout noExtension = (android.text.StaticLayout) method.invoke(null, "5 KB", "", paint, width);
         assertEquals("5 KB", noExtension.getText().toString());
         paint.setTextSize(AndroidUtilities.dp(20));
+        // Width derived from the active font, not screen density: the extension
+        // fits but the combination does not. The old END ellipsis lost PDF.
+        int extensionOnlyWidth = AndroidUtilities.dp(30) + (int) Math.ceil(paint.measureText("PDF"));
+        for (String size : new String[]{"4 KB", "٢٤ ميغابايت"}) {
+            assertTrue(paint.measureText(size + " · PDF") > extensionOnlyWidth - AndroidUtilities.dp(30));
+            android.text.StaticLayout constrained = (android.text.StaticLayout) method.invoke(null,
+                    size, "PDF", paint, extensionOnlyWidth);
+            assertEquals("PDF", constrained.getText().toString());
+            assertEquals(1, constrained.getLineCount());
+            assertTrue(constrained.getLineWidth(0) <= constrained.getWidth());
+            assertTrue(constrained.getWidth() <= extensionOnlyWidth - AndroidUtilities.dp(30) + AndroidUtilities.dp(6));
+        }
         int narrow = AndroidUtilities.dp(90);
         android.text.StaticLayout rtl = (android.text.StaticLayout) method.invoke(null, "٢٤ ميغابايت",
                 "APPLICATION/OCTET-STREAM", paint, narrow);

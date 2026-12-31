@@ -318,6 +318,8 @@ public class DialogSignatureFixtureTest {
                 String spoken=String.valueOf(node.getText())+" "+node.getContentDescription();
                 assertTrue("Original filename must survive visual elision",spoken.contains(FILE));
                 assertTrue("Document extension must be accessible",spoken.contains("PDF"));
+                assertTrue("Full file size must remain accessible when visually omitted",
+                        spoken.contains(AndroidUtilities.formatFileSize(cell.getMessageObject().getDocument().size)));
             } finally {node.recycle();}
         } catch(ReflectiveOperationException e) {throw new AssertionError(e);}
     }
@@ -380,6 +382,10 @@ public class DialogSignatureFixtureTest {
                     });
                     String stable=awaitStableFixture(dialog.get(),docCell.get(),replyCell.get(),business.get(),PALETTES[n]);
                     phase(i,PALETTES[n]+" real frames settled");
+                    if(!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true"))) {
+                        shot(i,PALETTES[n]);
+                        phase(i,PALETTES[n]+" screenshot complete");
+                    }
                     onMain(PALETTES[n]+" verify actual cells",()->{
                         ChatMessageCell doc=docCell.get(),reply=replyCell.get();
                         assertEquals("Actual fixture must retain visible rendered geometry",stable,fixtureSnapshot(dialog.get(),doc,reply,business.get()));
@@ -390,7 +396,9 @@ public class DialogSignatureFixtureTest {
                         Layout title=(Layout)field(doc,"docTitleLayout"),info=(Layout)field(doc,"infoLayout");
                         assertNotNull(title);assertNotNull(info);
                         assertTrue(title.getLineCount()<=2);assertEquals(1,info.getLineCount());
-                        assertTrue(info.getText().toString().contains("PDF"));
+                        assertTrue("Document metadata must retain PDF: " + info.getText()
+                                + " (layout width " + info.getWidth() + "px, paint "
+                                + info.getPaint().getTextSize() + "px)", info.getText().toString().contains("PDF"));
                         assertTrue(info.getLineWidth(0)<=info.getWidth()+1);
                         assertTrue(doc.getBackgroundDrawableRight()>doc.getBackgroundDrawableLeft());
                         assertTrue("Document bubble must fit measured viewport",doc.getBackgroundDrawableLeft()>=0 && doc.getBackgroundDrawableRight()<=doc.getWidth());
@@ -406,10 +414,6 @@ public class DialogSignatureFixtureTest {
                         assertNotNull(menu.getContentDescription());
                     });
                     phase(i,PALETTES[n]+" native assertions passed");
-                    if(!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true"))) {
-                        shot(i,PALETTES[n]);
-                        phase(i,PALETTES[n]+" screenshot complete");
-                    }
                 } finally {
                     onMain(PALETTES[n]+" dismiss fixture",()->{Dialog d=dialog.get();if(d!=null&&d.isShowing())d.dismiss();});
                 }
