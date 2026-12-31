@@ -34,7 +34,8 @@ class ManualWorkflowTest(unittest.TestCase):
                          'uses: ./.github/workflows/android-rust-bundle.yml','--abi x86_64',
                          '-Pandroid.injected.build.abi=x86_64',':TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest',
                          'force-avd-creation: true','emulator-port: 5554','-wipe-data -no-snapshot','--explicit-test-network-only',
-                         'Destroy disposable guest without unlocking its network','rm -rf -- "$avd_home"',
+                         'Destroy disposable guest without unlocking its network','python3 scripts/live_test_dc_destroy.py preflight',
+                         'export ANDROID_AVD_HOME="$HOME/.android/avd"',
                          'scripts/live_test_dc_evidence.py finalize','trap \'rm -f "$private_log"\' EXIT'):
             self.assertIn(required,content)
         paths=content.split("      - name: Upload sanitized exact-source outcome only",1)[1].split("          if-no-files-found:",1)[0].split("          path: |",1)[1]

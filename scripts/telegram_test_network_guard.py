@@ -11,10 +11,30 @@ CHAIN = "BANANA_TEST_ONLY"
 PACKAGE = "org.telegram.messenger.web"
 
 
+class GuardCommandError(ValueError):
+    def __init__(self, category):
+        super().__init__("Required emulator guard command failed")
+        self.category=category
+
+
+def command_failure_category(stdout, stderr):
+    # Inspect privately, emit only one fixed category. Never return input text.
+    raw=(stdout+"\n"+stderr)[-32768:].lower()
+    for category, patterns in (
+        ("transport_offline",("device offline","device not found","no devices/emulators found","device 'emulator-5554' not found")),
+        ("permission_denied",("permission denied","operation not permitted","securityexception")),
+        ("route_unreachable",("network is unreachable","no route to host","network unreachable")),
+        ("unsupported_command",("unknown option","invalid option","not found","unrecognized option","invalid argument")),
+    ):
+        if any(pattern in raw for pattern in patterns):
+            return category
+    return "nonzero_exit"
+
+
 def cmd(serial, *args, timeout=120):
     p = subprocess.run(["adb", "-s", serial, *args], capture_output=True, text=True, timeout=timeout)
     if p.returncode:
-        raise ValueError("Required emulator guard command failed")
+        raise GuardCommandError(command_failure_category(p.stdout,p.stderr))
     return p.stdout.strip()
 
 
@@ -69,22 +89,28 @@ def validate_nat(text):
             require(len(targets)==1 and targets[0] in chains|{"RETURN"},"NAT transformation or redirect exists")
 
 
+def guest_require(ok, category):
+    if not ok:
+        # All callers use static tokens. Never print guest-derived values.
+        print("LIVE_GUARD_FAILURE="+category,flush=True)
+        raise ValueError("Guest path validation failed")
+
+
 def validate_proxy(values, links, route, connectivity):
     # Android's empty settings are either "null", an empty string or explicit off.
     allowed={"","null",":0","0","-1"}
-    require(all(v.strip().lower() in allowed for v in values),"System HTTP proxy/PAC configured")
-    require(bool(connectivity.strip()) and "NetworkAgentInfo" in connectivity,"Cannot read active guest networks")
-    require(not any(re.search(r"(?i)\b(?:VPN|TRANSPORT_VPN)\b",line) for line in connectivity.splitlines() if "NetworkAgentInfo" in line), "Active VPN network")
-    require(bool(links.strip()),"Cannot read guest interfaces")
+    guest_require(all(v.strip().lower() in allowed for v in values),"guest_proxy_configured")
+    guest_require(bool(connectivity.strip()) and "NetworkAgentInfo" in connectivity,"guest_connectivity_unreadable")
+    guest_require(not any(re.search(r"(?i)\b(?:VPN|TRANSPORT_VPN)\b",line) for line in connectivity.splitlines() if "NetworkAgentInfo" in line),"guest_vpn_detected")
+    guest_require(bool(links.strip()),"guest_links_empty")
     names=[]
     for line in links.splitlines():
         match=re.match(r"^\d+: ([^:@ ]+)",line)
-        require(match is not None,"Unrecognized link listing")
+        guest_require(match is not None,"guest_link_format")
         names.append(match.group(1))
-    require(not any(re.match(r"(?i)^(tun|tap|wg|ppp|veth|br|ifb|vpn)",n) for n in names),
-            "VPN/tunnel/host bridge present")
-    require(re.search(r"\bdev (?:wlan0|eth0)\b",route) is not None and "linkdown" not in route,
-            "Unexpected emulator route to test DC")
+    guest_require(not any(re.match(r"(?i)^(tun|tap|wg|ppp|veth|br|ifb|vpn)",n) for n in names),"guest_tunnel_detected")
+    guest_require(re.search(r"\bdev (?:wlan0|eth0)\b",route) is not None,"guest_route_interface")
+    guest_require("linkdown" not in route,"guest_route_linkdown")
 
 
 PROXY_SETTINGS=("http_proxy","global_http_proxy_host","global_http_proxy_port",
@@ -105,20 +131,48 @@ def no_preexisting_identity(serial, allowed=()):
                                adb_shell(serial,"pm","list","packages","-3"),allowed)
 
 
+def guest_read(serial, stage, *args):
+    checkpoint(stage)
+    try:
+        return adb_shell(serial,*args)
+    except GuardCommandError as exc:
+        print("LIVE_GUARD_COMMAND_FAILURE="+exc.category,flush=True)
+        raise
+    except subprocess.TimeoutExpired:
+        print("LIVE_GUARD_COMMAND_FAILURE=timeout",flush=True)
+        raise
+    except OSError:
+        print("LIVE_GUARD_COMMAND_FAILURE=host_io",flush=True)
+        raise
+    except (ValueError,subprocess.SubprocessError):
+        print("LIVE_GUARD_COMMAND_FAILURE=unknown",flush=True)
+        raise
+
+
 def guest_paths_safe(serial):
     checkpoint("guest_proxy_routes")
-    values=[adb_shell(serial,"settings","get","global",key) for key in PROXY_SETTINGS]
-    routes=[adb_shell(serial,"ip","route","get",ip) for ip in DC4]
-    links=adb_shell(serial,"ip","-o","link","show")
-    connectivity=adb_shell(serial,"dumpsys","connectivity")
-    for route in routes:validate_proxy(values,links,route,connectivity)
+    values=[guest_read(serial,stage,"settings","get","global",key)
+            for stage,key in zip(("guest_read_http_proxy","guest_read_proxy_host","guest_read_proxy_port",
+                                  "guest_read_proxy_exclusions","guest_read_pac_url","guest_read_http_pac"),PROXY_SETTINGS,strict=True)]
+    routes=[guest_read(serial,stage,"ip","route","get",ip)
+            for stage,ip in zip(("guest_read_route_1","guest_read_route_2","guest_read_route_3"),DC4,strict=True)]
+    links=guest_read(serial,"guest_read_links","ip","-o","link","show")
+    connectivity=guest_read(serial,"guest_read_connectivity","dumpsys","connectivity")
+    for stage,route in zip(("guest_validate_route_1","guest_validate_route_2","guest_validate_route_3"),routes,strict=True):
+        checkpoint(stage)
+        validate_proxy(values,links,route,connectivity)
     checkpoint("guest_firewall_redirections")
-    for tool in ("iptables","ip6tables"):
-        validate_nat(adb_shell(serial,tool,"-w","-t","nat","-S"))
-        # TPROXY can rewrite an apparently valid endpoint without a NAT-table redirect.
-        mangle=adb_shell(serial,tool,"-w","-t","mangle","-S")
-        require(mangle.startswith("-P ") and not re.search(r"(?i)\b(TPROXY|DNAT|SNAT|REDIRECT|NETMAP|MASQUERADE)\b",mangle),
-                "Guest mangle table redirect or unreadable")
+    for family,tool in (("ipv4","iptables"),("ipv6","ip6tables")):
+        nat=guest_read(serial,"guest_read_nat_"+family,tool,"-w","-t","nat","-S")
+        checkpoint("guest_validate_nat_"+family)
+        try:
+            validate_nat(nat)
+        except ValueError:
+            print("LIVE_GUARD_FAILURE=guest_nat_redirect_or_unreadable",flush=True)
+            raise
+        mangle=guest_read(serial,"guest_read_mangle_"+family,tool,"-w","-t","mangle","-S")
+        guest_require(mangle.startswith("-P ") and not re.search(r"(?i)\b(TPROXY|DNAT|SNAT|REDIRECT|NETMAP|MASQUERADE)\b",mangle),
+                      "guest_mangle_redirect_or_unreadable")
 
 
 def host_command(*args):

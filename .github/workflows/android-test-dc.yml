@@ -130,9 +130,11 @@ jobs:
       - name: Enable dedicated emulator acceleration
         run: |
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          export ANDROID_AVD_HOME="$RUNNER_TEMP/banana-live-test-avd"
+          # The exact pinned action exports HOME/.android/avd itself.
+          # Record that only this job's named AVD was absent before creation.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          python3 scripts/live_test_dc_destroy.py preflight
           printf "ANDROID_AVD_HOME=%s\n" "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          mkdir -p "$ANDROID_AVD_HOME"
       - name: Run strictly locked fresh emulator on official TEST DC only
         id: live
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -154,9 +156,6 @@ jobs:
           set -euo pipefail
           # Verify only the exact dedicated guest; no network/firewall changes.
           python3 scripts/live_test_dc_destroy.py
-          avd_home="${ANDROID_AVD_HOME:-$RUNNER_TEMP/banana-live-test-avd}"
-          test "$avd_home" = "$RUNNER_TEMP/banana-live-test-avd"
-          rm -rf -- "$avd_home"
       - name: Verify private staging and atomically publish sanitized evidence
         id: sanitize
         if: always()

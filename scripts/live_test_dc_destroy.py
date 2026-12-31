@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Destroy only the dedicated ephemeral CI guest; never change its firewall."""
 import os
+import json
+import pwd
+import shutil
+import stat
+import sys
 from pathlib import Path
 import re
 import signal
@@ -137,6 +142,79 @@ def terminate(identity,sdk):
         os.close(fd)
 
 
+OWNERSHIP="banana-live-test-avd-ownership.json"
+
+
+def checked_directory(path, create=False):
+    require(path.is_absolute())
+    if create:
+        path.mkdir(mode=0o700,exist_ok=True)
+    # No symlinks, aliases, foreign-owned directories or traversal.
+    require(path.resolve(strict=True)==path and path.is_dir() and not path.is_symlink()
+            and path.stat().st_uid==os.getuid())
+    return path
+
+
+def cleanup_scope(create=False):
+    home=Path(os.environ["HOME"])
+    require(home==Path(pwd.getpwuid(os.getuid()).pw_dir))
+    checked_directory(home)
+    avd=checked_directory(checked_directory(home/".android",create)/"avd",create)
+    temp=checked_directory(Path(os.environ["RUNNER_TEMP"]))
+    configured=os.environ.get("ANDROID_AVD_HOME")
+    require(configured is None or Path(configured)==avd)
+    identity={"avd_home":str(avd),"avd_name":AVD,"uid":os.getuid(),
+              "run_id":os.environ["GITHUB_RUN_ID"],"run_attempt":os.environ["GITHUB_RUN_ATTEMPT"],
+              "commit":os.environ["GITHUB_SHA"]}
+    return avd,temp/OWNERSHIP,identity
+
+
+def preflight():
+    marker("avd_preflight_scope")
+    avd,proof,identity=cleanup_scope(create=True)
+    marker("avd_preflight_fresh")
+    for item in (avd/(AVD+".avd"),avd/(AVD+".ini")):
+        require(not os.path.lexists(item))
+    # Never overwrite ownership evidence from another job/attempt.
+    fd=os.open(proof,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"w") as handle:
+        json.dump(identity,handle)
+    marker("avd_preflight_verified")
+
+
+def cleanup_avd():
+    marker("avd_cleanup_scope")
+    avd,proof,identity=cleanup_scope()
+    fd=os.open(proof,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"r") as handle:
+        st=os.fstat(handle.fileno())
+        require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o600 and st.st_size<=4096)
+        require(json.load(handle)==identity)
+    directory=avd/(AVD+".avd")
+    ini=avd/(AVD+".ini")
+    marker("avd_cleanup_identity")
+    # Verify both targets before deleting either, and never touch sibling AVDs.
+    if os.path.lexists(directory):
+        checked_directory(directory)
+    if os.path.lexists(ini):
+        require(not ini.is_symlink() and ini.resolve(strict=True)==ini and ini.is_file()
+                and ini.stat().st_uid==os.getuid() and ini.stat().st_size<=4096)
+        # avdmanager records an absolute data path; reject stale/foreign targets.
+        lines=ini.read_text().splitlines()
+        paths=[line.removeprefix("path=") for line in lines if line.startswith("path=")]
+        require(paths==[str(directory)])
+        relative=[line.removeprefix("path.rel=") for line in lines if line.startswith("path.rel=")]
+        require(relative in ([],["avd/"+AVD+".avd"]))
+    marker("avd_cleanup_remove")
+    if os.path.lexists(directory):
+        require(shutil.rmtree.avoids_symlink_attacks)
+        shutil.rmtree(directory)
+    if os.path.lexists(ini):
+        ini.unlink()
+    require(not os.path.lexists(directory) and not os.path.lexists(ini))
+    proof.unlink()
+    marker("avd_cleanup_verified")
+
 def destroy():
     sdk=Path(os.environ["ANDROID_HOME"]).resolve(strict=True)
     require((sdk/"emulator").is_dir())
@@ -154,6 +232,7 @@ def destroy():
     while time.monotonic()<deadline:
         if not guests(sdk) and not adb_present():
             marker("guest_absent")
+            cleanup_avd()
             return
         time.sleep(2)
     raise ValueError("disposable guest still present")
@@ -161,6 +240,11 @@ def destroy():
 
 if __name__=="__main__":
     try:
-        destroy()
+        if sys.argv[1:]==["preflight"]:
+            preflight()
+        elif not sys.argv[1:]:
+            destroy()
+        else:
+            raise ValueError("invalid lifecycle command")
     except (ValueError,OSError,KeyError,subprocess.SubprocessError):
         raise SystemExit("Disposable emulator teardown not verified.")

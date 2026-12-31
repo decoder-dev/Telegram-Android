@@ -82,3 +82,48 @@ class DedicatedDestroyTest(unittest.TestCase):
             with self.assertRaises(ValueError):destroy.inspect_entry(entry,self.sdk)
         with patch.object(destroy,"process_identity",return_value=(100,self.args)),patch.object(Path,"resolve",side_effect=FileNotFoundError),patch.object(destroy,"live_start",return_value=None):
             self.assertIsNone(destroy.inspect_entry(entry,self.sdk))
+
+    def test_scoped_avd_cleanup_preserves_siblings_and_rejects_unsafe_targets(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp); home=base/"home"; home.mkdir(); runner_temp=base/"runner"; runner_temp.mkdir()
+            avd=home/".android"/"avd"
+            env={"HOME":str(home),"RUNNER_TEMP":str(runner_temp),"ANDROID_AVD_HOME":str(avd),
+                 "GITHUB_RUN_ID":"1","GITHUB_RUN_ATTEMPT":"2","GITHUB_SHA":"a"*40}
+            with patch.dict(os.environ,env),patch.object(destroy.pwd,"getpwuid",return_value=Mock(pw_dir=str(home))),contextlib.redirect_stdout(io.StringIO()):
+                destroy.preflight()
+                sibling=avd/"other.avd"; sibling.mkdir(); (sibling/"untouched").write_text("data")
+                named=avd/(destroy.AVD+".avd"); ini=avd/(destroy.AVD+".ini")
+                named.mkdir(); (named/"disk").write_text("synthetic")
+                ini.write_text("path="+str(sibling)+"\n")
+                with self.assertRaises(ValueError):destroy.cleanup_avd()
+                self.assertTrue(named.exists())
+                self.assertTrue(ini.exists())
+                ini.unlink()
+                ini.symlink_to(sibling/"untouched")
+                with self.assertRaises(ValueError):destroy.cleanup_avd()
+                self.assertTrue(named.exists())
+                ini.unlink()
+                ini.write_text("path="+str(named)+"\npath.rel=avd/"+destroy.AVD+".avd\n")
+                with patch.dict(os.environ,{"ANDROID_AVD_HOME":str(base)}):
+                    with self.assertRaises(ValueError):destroy.cleanup_avd()
+                destroy.cleanup_avd()
+                self.assertFalse(named.exists())
+                self.assertFalse(ini.exists())
+                self.assertTrue((sibling/"untouched").exists())
+                self.assertFalse((runner_temp/destroy.OWNERSHIP).exists())
+                # No same-run absent proof can be fabricated from missing files.
+                with self.assertRaises(FileNotFoundError):destroy.cleanup_avd()
+
+    def test_avd_preflight_rejects_existing_or_symlink_dedicated_path(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp); home=base/"home"; home.mkdir(); runner_temp=base/"runner"; runner_temp.mkdir()
+            avd=home/".android"/"avd"; avd.mkdir(parents=True)
+            named=avd/(destroy.AVD+".avd"); named.symlink_to(base/"does-not-exist")
+            env={"HOME":str(home),"RUNNER_TEMP":str(runner_temp),"ANDROID_AVD_HOME":str(avd),
+                 "GITHUB_RUN_ID":"1","GITHUB_RUN_ATTEMPT":"2","GITHUB_SHA":"a"*40}
+            with patch.dict(os.environ,env),patch.object(destroy.pwd,"getpwuid",return_value=Mock(pw_dir=str(home))),contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(ValueError):destroy.preflight()
+                self.assertFalse((runner_temp/destroy.OWNERSHIP).exists())
+                self.assertTrue(named.is_symlink())
