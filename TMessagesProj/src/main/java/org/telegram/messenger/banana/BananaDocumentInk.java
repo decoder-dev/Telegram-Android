@@ -3,11 +3,11 @@ package org.telegram.messenger.banana;
 /** Resolved solid ink for a bundled, incoming generic document. One tiny cache per visible
  * document cell: selected/pressed colours are inputs, not global edits to shared drawables. */
 public final class BananaDocumentInk {
-    public static final int TITLE = 0, INFO = 1, MENU = 2, ICON = 3, PRESSED_ICON = 4;
-    private final long[] pairs = new long[5];
-    private final int[] overlays = new int[5];
-    private final int[] alternateSurfaces = new int[5];
-    private final int[] results = new int[5];
+    public static final int TITLE = 0, INFO = 1, MENU = 2, ICON = 3, PRESSED_ICON = 4, TIME = 5;
+    private final long[] pairs = new long[6];
+    private final int[] overlays = new int[6];
+    private final int[] alternateSurfaces = new int[6];
+    private final int[] results = new int[6];
 
     public int get(int role, int ink, int surface, int alternateSurface, int overlay) {
         final long key = ((long) ink << 32) | (surface & 0xffffffffL);
@@ -15,7 +15,7 @@ public final class BananaDocumentInk {
             pairs[role] = key;
             overlays[role] = overlay;
             alternateSurfaces[role] = alternateSurface;
-            results[role] = resolve(ink, surface, alternateSurface, overlay, role <= INFO ? 4.7 : 3.2);
+            results[role] = resolve(ink, surface, alternateSurface, overlay, role <= INFO || role == TIME ? 4.7 : 3.2);
         }
         return results[role];
     }

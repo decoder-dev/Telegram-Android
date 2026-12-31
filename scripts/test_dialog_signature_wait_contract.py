@@ -50,7 +50,7 @@ class DialogSignatureWaitContract(unittest.TestCase):
         self.assertIn("target.getHeight()>=AndroidUtilities.dp(48)",source)
         self.assertIn("target.getWidth()>=AndroidUtilities.dp(48)",source)
         self.assertIn("assertEquals(1,info.getLineCount())",source)
-        self.assertIn('shot(i,PALETTES[n],ink,publish)',source)
+        self.assertIn('shot(i,PALETTES[n],ink,publish,false)',source)
         self.assertIn('PALETTES={"Classic White","Banana Cream","Banana Graphite","Classic Black"}',source)
 
     def test_preview_parent_executes_real_draw_contract_and_asserts_actual_pixels(self):
@@ -116,5 +116,34 @@ class DialogSignatureWaitContract(unittest.TestCase):
             self.assertIn(role,fixture)
         self.assertIn("actual same-row gradient contrast",fixture)
         self.assertIn("lacks actual paired glyph and native gradient pixels",fixture)
+
+    def test_preview_restores_cell_specific_shared_paint_before_parent_draw(self):
+        cell=(ROOT/"TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java").read_text()
+        method=cell.split("public void drawContent(Canvas canvas, boolean preview)",1)[1]
+        guard=method.index("if (preview != (currentMessageObject != null && currentMessageObject.preview))")
+        restore=method.index("if (preview) {\n            setupTextColors();")
+        content=method.index("boolean newPart")
+        self.assertLess(guard,restore)
+        self.assertLess(restore,content)
+        fixture=SOURCE.read_text()
+        self.assertIn('shot(i,PALETTES[n],pressedInk,false,true)',fixture)
+        self.assertIn('failure-signature-',fixture)
+        self.assertIn('failedPartial.renameTo(failed)',fixture)
+        self.assertIn('throw failure;',fixture)
+        self.assertIn('paired>=10&&rows>=2',fixture)
+        self.assertIn('BananaPalette.contrast(value,background)>=minimum',fixture)
+        self.assertIn('backgroundRows=',fixture)
+
+    def test_incoming_document_timestamp_uses_same_bundled_opaque_contrast_policy(self):
+        cell=(ROOT/"TMessagesProj/src/main/java/org/telegram/ui/Cells/ChatMessageCell.java").read_text()
+        ink=(ROOT/"TMessagesProj/src/main/java/org/telegram/messenger/banana/BananaDocumentInk.java").read_text()
+        self.assertIn("TIME = 5",ink)
+        self.assertIn("role <= INFO || role == TIME ? 4.7 : 3.2",ink)
+        self.assertIn("role <= BananaDocumentInk.MENU || role == BananaDocumentInk.TIME",cell)
+        time=cell.split("private void drawTimeInternal(",1)[1]
+        self.assertIn("if (usesBundledDocumentInk() && !shouldDrawTimeOnMedia())",time)
+        self.assertIn("documentInk(BananaDocumentInk.TIME, Theme.chat_timePaint.getColor(), surface)",time)
+        self.assertIn('new Ink("PDF incoming timestamp"',SOURCE.read_text())
+        self.assertIn("pdfTime.getHeight(),timeInk).onSurface(bubble,4.5)",SOURCE.read_text())
 
 if __name__=="__main__":unittest.main()

@@ -255,7 +255,7 @@ public class DialogSignatureFixtureTest {
         throw new AssertionError("Fixture document/reply/business geometry did not settle across actual frames: "+description);
     }
 
-    private static void shot(Instrumentation i,String palette,Ink[] ink,boolean publish) {
+    private static void shot(Instrumentation i,String palette,Ink[] ink,boolean publish,boolean highlighted) {
         File dir=i.getTargetContext().getExternalFilesDir("banana-smoke");
         assertNotNull(dir);assertTrue(dir.isDirectory()||dir.mkdirs());
         File finalFile=new File(dir,"signature-"+palette+".png");
@@ -271,7 +271,29 @@ public class DialogSignatureFixtureTest {
                         readable=bitmap.copy(Bitmap.Config.ARGB_8888,false);
                         assertNotNull("Actual screenshot hardware pixels must be readable",readable);
                     }
-                    for(Ink region:ink)region.assertOn(readable);
+                    try {
+                        for(Ink region:ink)region.assertOn(readable);
+                    } catch(AssertionError failure) {
+                        // Diagnostic only on a real failed synthetic frame. Never
+                        // substitute it for any of the four required normal PNGs.
+                        File failed=new File(dir,"failure-signature-"+palette+(highlighted?"-highlighted":"-normal")+".png");
+                        File failedPartial=new File(dir,failed.getName()+".partial");
+                        try {
+                            if(!abandoned.get()&&!Thread.currentThread().isInterrupted()) {
+                                try(FileOutputStream out=new FileOutputStream(failedPartial)) {
+                                    assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));
+                                }
+                                if(!abandoned.get()&&!Thread.currentThread().isInterrupted())
+                                    assertTrue(failedPartial.renameTo(failed));
+                            }
+                        } catch(Exception|AssertionError diagnosticFailure) {
+                            failure.addSuppressed(diagnosticFailure);
+                        } finally {
+                            failedPartial.delete();
+                            if(abandoned.get())failed.delete();
+                        }
+                        throw failure;
+                    }
                     if(!publish)return null;
                     try(FileOutputStream out=new FileOutputStream(temporary)) {
                         assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));
@@ -395,17 +417,19 @@ public class DialogSignatureFixtureTest {
             // The native bubble uses a vertical gradient; pair actual glyph pixels with
             // same-row repeated background pixels from its own content/quote region.
             // Prefer the brightest matching surface in that row (worst for light ink).
-            int paired=0,rows=0;
+            int paired=0,rows=0,glyphPixels=0,backgroundRows=0;
             for(int y=rect.top;y<rect.bottom;y++) {
                 int background=0;
                 double weakest=Double.MAX_VALUE;
                 for(int x=rect.left+1;x<rect.right-1;x++) {
                     int value=bitmap.getPixel(x,y);
+                    if(near(value,color))glyphPixels++;
                     if(!gradientPixel(value)||value!=bitmap.getPixel(x-1,y)||value!=bitmap.getPixel(x+1,y))continue;
                     double ratio=BananaPalette.contrast(color,value);
                     if(ratio<weakest) {weakest=ratio;background=value;}
                 }
                 if(weakest==Double.MAX_VALUE)continue;
+                backgroundRows++;
                 boolean found=false;
                 for(int x=rect.left;x<rect.right;x++) {
                     int value=bitmap.getPixel(x,y);
@@ -416,7 +440,10 @@ public class DialogSignatureFixtureTest {
                 }
                 if(found)rows++;
             }
-            assertTrue(label+" lacks actual paired glyph and native gradient pixels",paired>=10&&rows>=2);
+            assertTrue(label+" lacks actual paired glyph and native gradient pixels: rect="+rect+
+                    ", expectedInk="+Integer.toHexString(color)+", gradientLow="+Integer.toHexString(gradientLow)+
+                    ", gradientHigh="+Integer.toHexString(gradientHigh)+", glyphPixels="+glyphPixels+
+                    ", backgroundRows="+backgroundRows+", paired="+paired+", pairedRows="+rows,paired>=10&&rows>=2);
         }
         static void assertContrast(Bitmap bitmap,Rect rect,int color,int surface,double minimum,String label) {
             // Measure both actual flat-core colours; AA fringe or glyph bounding boxes alone
@@ -499,12 +526,21 @@ public class DialogSignatureFixtureTest {
         int metadata=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inFileInfoText),bubble,alternate,selectedOverlay,4.7);
         int menu=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inMenu),bubble,alternate,selectedOverlay,3.2);
         int glyph=BananaDocumentInk.resolve(doc.getThemedColor(pressed?Theme.key_chat_inMediaIconSelected:Theme.key_chat_inMediaIcon),loader,selectedOverlay,3.2);
+        int timeInk=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inTimeText),bubble,alternate,selectedOverlay,4.7);
+        Layout pdfTime=doc.timeLayout;
+        assertNotNull(pdfTime);
+        int pdfTimeX=(int)(float)field(doc,"drawTimeX"),pdfTimeY=(int)(float)field(doc,"drawTimeY")+(doc.drawPinnedBottom?AndroidUtilities.dp(2):0);
         // The official preview parent draws content after the underlying cell selection pass.
         // Its normal/pressed glyph is still measured against its actual own loader.
-        if(pressed&&selectedOverlay!=0)bubble=androidx.core.graphics.ColorUtils.compositeColors(selectedOverlay,bubble);
+        if(pressed&&selectedOverlay!=0) {
+            bubble=androidx.core.graphics.ColorUtils.compositeColors(selectedOverlay,bubble);
+            // Timestamp is drawn by child before overlay; title/info by preview parent after.
+            timeInk=androidx.core.graphics.ColorUtils.compositeColors(selectedOverlay,timeInk);
+        }
         Ink[] common=new Ink[]{
                 new Ink("PDF filename",doc,tx+offset,ty,title.getWidth(),title.getHeight(),name).onSurface(bubble,4.5),
                 new Ink("PDF metadata",doc,tx,iy,info.getWidth(),info.getHeight(),metadata).onSurface(bubble,4.5),
+                new Ink("PDF incoming timestamp",doc,pdfTimeX,pdfTimeY,pdfTime.getWidth(),pdfTime.getHeight(),timeInk).onSurface(bubble,4.5),
                 new Ink("PDF menu dots",doc,(int)field(doc,"otherX"),(int)field(doc,"otherY"),
                         AndroidUtilities.dp(24),AndroidUtilities.dp(24),menu).onSurface(bubble,3.0),
                 new Ink("PDF glyph on circular control",doc,bx+AndroidUtilities.dp(12),by+AndroidUtilities.dp(12),
@@ -656,14 +692,14 @@ public class DialogSignatureFixtureTest {
                     phase(i,PALETTES[n]+" real frames settled");
                     boolean publish=!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true"));
                     Ink[] ink=mainCall(()->visibleInk(docCell.get(),replyCell.get(),business.get(),false),MAIN_TIMEOUT_MS,"actual viewport ink regions");
-                    shot(i,PALETTES[n],ink,publish);
+                    shot(i,PALETTES[n],ink,publish,false);
                     phase(i,PALETTES[n]+(publish?" screenshot complete":" actual pixels verified"));
                     // Keep the published normal screenshot. Verify the native pressed state
                     // on an additional actual frame without creating new required PNGs.
                     onMain(PALETTES[n]+" highlight actual document",()->docCell.get().setHighlighted(true));
                     awaitStableFixture(dialog.get(),docCell.get(),replyCell.get(),business.get(),PALETTES[n]+" selected preview");
                     Ink[] pressedInk=mainCall(()->visibleInk(docCell.get(),replyCell.get(),business.get(),true),MAIN_TIMEOUT_MS,"actual pressed ink regions");
-                    shot(i,PALETTES[n],pressedInk,false);
+                    shot(i,PALETTES[n],pressedInk,false,true);
                     onMain(PALETTES[n]+" clear document highlight",()->docCell.get().setHighlighted(false));
                     onMain(PALETTES[n]+" verify actual cells",()->{
                         ChatMessageCell doc=docCell.get(),reply=replyCell.get();

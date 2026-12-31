@@ -1328,8 +1328,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private int documentInk(int role, int ink, int surface) {
         if (documentInk == null) documentInk = new BananaDocumentInk();
         final int overlay = hasSelectionOverlay() ? getSelectionOverlayColor() : 0;
-        final int alternate = overlay == 0 && role <= BananaDocumentInk.MENU
-                ? getThemedColor(isDrawSelectionBackground() ? Theme.key_chat_inBubble : Theme.key_chat_inBubbleSelected)
+        final int alternate = overlay == 0 && (role <= BananaDocumentInk.MENU || role == BananaDocumentInk.TIME)
+                ? getThemedColor(surface == getThemedColor(Theme.key_chat_inBubbleSelected) ? Theme.key_chat_inBubble : Theme.key_chat_inBubbleSelected)
                 : surface;
         return documentInk.get(role, ink, surface, alternate, overlay);
     }
@@ -13636,6 +13636,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (preview != (currentMessageObject != null && currentMessageObject.preview)) {
             return;
         }
+        // Preview content is recorded by the parent after super.drawChild().
+        // An unchanged child's hardware display list may be reused, so its
+        // drawInternal() need not run and restore the shared Theme paints.
+        // Restore this exact cell's colors before recording parent-side text.
+        if (preview) {
+            setupTextColors();
+        }
         boolean newPart = needNewVisiblePart && currentMessageObject.type == MessageObject.TYPE_TEXT, hasSpoilers = hasSpoilers();
         if (newPart || hasSpoilers) {
             getLocalVisibleRect(scrollRect);
@@ -23127,6 +23134,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (isCompactTimeInName() || isCompactTimeAfterText()) {
             // compact mode: on the name's line or after the text, in the secondary grey
             Theme.chat_timePaint.setColor(getThemedColor(drawSelectionBackground ? Theme.key_chat_inTimeSelectedText : Theme.key_chat_inTimeText));
+        }
+        // Generic bundled incoming files share the same opaque card surface for
+        // title, metadata and timestamp. Resolve the actual time ink before
+        // native crossfade/selection alpha; custom/media/compact paths are unchanged.
+        if (usesBundledDocumentInk() && !shouldDrawTimeOnMedia()) {
+            final int surface = getThemedColor(drawSelectionBackground ? Theme.key_chat_inBubbleSelected : Theme.key_chat_inBubble);
+            Theme.chat_timePaint.setColor(documentInk(BananaDocumentInk.TIME, Theme.chat_timePaint.getColor(), surface));
         }
         if (getTransitionParams().animateDrawingTimeAlpha) {
             alpha *= getTransitionParams().animateChangeProgress;
