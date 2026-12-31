@@ -1211,7 +1211,7 @@ public class BananaSmokeTest {
             });
             throw new AssertionError(failure.getMessage() + detail[0], failure);
         }
-        capture(instrumentation, name + "-filter-preview");
+        captureFinalRegexResult(instrumentation, editor[0], name + "-filter-preview");
         tapRow(instrumentation, editor[0], 5);
         await(instrumentation, () -> activity.getActionBarLayout().getLastFragment() == screen[0] && !activity.getActionBarLayout().isTransitionAnimationInProgress(), "Saving must return to the rule list");
         assertEquals(1, store.rules().rules.size());
@@ -1234,7 +1234,20 @@ public class BananaSmokeTest {
                         screen.presentFragment(BananaFilterEditActivity.fromSelection(0, scope, selected))));
         instrumentation.runOnMainSync(show);
         AlertDialog cancelled = waitDialog(instrumentation, screen, null);
-        capture(instrumentation, name + "-filter-selection-scope");
+        await(instrumentation, () -> {
+            assertSame("Selection scope must retain its intended modal",cancelled,screen.getVisibleDialog());
+            assertFalse("Selection scope must not dismiss during capture readiness",cancelled.isDismissed());
+            if(cancelled.getWindow()==null||!cancelled.isShowing())return false;
+            View decor=cancelled.getWindow().getDecorView();
+            if(!decor.isAttachedToWindow()||!decor.hasWindowFocus()||!decor.isLaidOut()||decor.isLayoutRequested())return false;
+            assertTrue("Actual selection scope title must be visible",hasVisibleDialogText(decor,LocaleController.getString(R.string.BananaFilterAdd)));
+            assertEquals(LocaleController.getString(R.string.BananaFilterSelectionInfo),cancelled.getMessageTextView().getText().toString());
+            return cancelled.getMessageTextView().isShown() &&
+                    cancelled.getButton(AlertDialog.BUTTON_POSITIVE).isShown() &&
+                    cancelled.getButton(AlertDialog.BUTTON_NEUTRAL).isShown() &&
+                    cancelled.getButton(AlertDialog.BUTTON_NEGATIVE).isShown();
+        }, "The real selection scope modal must be attached, focused and visible");
+        captureImportPreview(instrumentation, screen, cancelled, name + "-filter-selection-scope");
         tapDialogButton(instrumentation, cancelled, AlertDialog.BUTTON_NEGATIVE);
         assertSame("Cancel must not save or replace a rules snapshot", before, store.rules());
         instrumentation.runOnMainSync(show);
@@ -1656,6 +1669,59 @@ public class BananaSmokeTest {
         android.os.Bundle progress = new android.os.Bundle();
         progress.putString("stream", "[Banana scenario] " + name + " at " + SystemClock.uptimeMillis() + "ms\n");
         instrumentation.sendStatus(2, progress);
+    }
+
+    /** The adapter result can be updated several frames before the real
+     * animated row replaces Loading. Capture only the actual final native row. */
+    private static boolean finalRegexRowVisible(BananaFilterEditActivity editor) {
+        String expected=LocaleController.getString(R.string.BananaFilterHidden);
+        if (editor.listView==null || !editor.listView.hasWindowFocus() || !editor.listView.isShown() ||
+                editor.listView.isComputingLayout() || editor.listView.getScrollState()!=androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE ||
+                editor.listView.getItemAnimator()!=null && editor.listView.getItemAnimator().isRunning()) return false;
+        for (int n=0;n<editor.listView.adapter.getItemCount();n++) {
+            org.telegram.ui.Components.UItem item=editor.listView.adapter.getItem(n);
+            if (!expected.contentEquals(item.text==null?"":item.text)) continue;
+            View row=editor.listView.findViewByPosition(n);
+            if (!(row instanceof org.telegram.ui.Cells.TextInfoPrivacyCell)) {
+                editor.listView.scrollToPosition(n);
+                return false;
+            }
+            android.widget.TextView text=((org.telegram.ui.Cells.TextInfoPrivacyCell)row).getTextView();
+            Rect visible=new Rect();
+            if (!text.isShown() || !text.isLaidOut() || !text.getGlobalVisibleRect(visible) ||
+                    visible.height()<text.getHeight() || visible.width()<text.getWidth()) {
+                editor.listView.scrollToPosition(n);
+                return false;
+            }
+            return expected.contentEquals(text.getText()) && row.getAlpha()==1f && text.getAlpha()==1f;
+        }
+        return false;
+    }
+
+    private static void captureFinalRegexResult(Instrumentation instrumentation, BananaFilterEditActivity editor, String name) throws Exception {
+        await(instrumentation, () -> finalRegexRowVisible(editor), "The actual final Hidden result row must be fully visible");
+        java.util.concurrent.CountDownLatch committed=new java.util.concurrent.CountDownLatch(1);
+        Runnable callback=committed::countDown;
+        android.view.ViewTreeObserver observer=boundedImportCall("final regex row frame request", () -> {
+            assertTrue("Final result row must still be visible",finalRegexRowVisible(editor));
+            assertTrue(editor.listView.isHardwareAccelerated());
+            android.view.ViewTreeObserver current=editor.listView.getViewTreeObserver();
+            current.registerFrameCommitCallback(callback);
+            editor.listView.invalidate();
+            return current;
+        }, true);
+        try {
+            assertTrue("Actual final regex result frame must commit",committed.await(15,java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            boundedImportCall("final regex row frame cleanup", () -> {
+                if(observer.isAlive())observer.unregisterFrameCommitCallback(callback);
+                return null;
+            },true);
+        }
+        assertTrue(boundedImportCall("final regex row active before capture",()->finalRegexRowVisible(editor),true));
+        scenario(instrumentation,name);
+        writeScreenshot(instrumentation,name);
+        assertTrue(boundedImportCall("final regex row active after capture",()->finalRegexRowVisible(editor),true));
     }
 
     private static void capture(Instrumentation instrumentation, String name) throws Exception {

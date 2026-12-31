@@ -68,13 +68,16 @@ class DialogSignatureWaitContract(unittest.TestCase):
                       "bar.set(PEER,BOT,null,0)", "raw.replyMessage=referenced.messageOwner",
                       "assertEquals(AUTHOR,replyAuthor.getText().toString())",
                       "assertEquals(REPLY,reply.getMessageObject().messageText.toString())",
-                      "MediaActionDrawable.ICON_FILE", "for(Ink region:ink)region.assertOn(bitmap)",
+                      "MediaActionDrawable.ICON_FILE", "for(Ink region:ink)region.assertOn(readable)",
                       'new Ink("PDF filename"', 'new Ink("PDF metadata"', 'new Ink("PDF transfer control"',
                       'new Ink("Outgoing reply body"', "getLocationOnScreen(screen)", "bitmap.getPixel(x,y)",
                       "pixels>=10&&rect.width()*rect.height()-pixels>=10", "rejectFlatInkRegion();",
-                      "flat.eraseColor(color)", "Uniform region must not prove rendered text"):
+                      "flat.eraseColor(color)", "Uniform region must not prove rendered text",
+                      "bitmap.getConfig()==Bitmap.Config.HARDWARE", "bitmap.copy(Bitmap.Config.ARGB_8888,false)",
+                      "readable!=null&&readable!=bitmap", 'field(reply,"needReplyImage")',
+                      'reply.replyStartX-AndroidUtilities.dp(1)-(int)field(reply,"replyNameOffset")+AndroidUtilities.dp(10)'):
             self.assertIn(token,source)
         self.assertNotIn("setCurrentUser(",source)
-        self.assertLess(source.index("for(Ink region:ink)region.assertOn(bitmap)"),source.index("bitmap.compress"))
+        self.assertLess(source.index("for(Ink region:ink)region.assertOn(readable)"),source.index("bitmap.compress"))
 
 if __name__=="__main__":unittest.main()

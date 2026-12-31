@@ -96,5 +96,26 @@ class FilterImportHandoffContract(unittest.TestCase):
                       "R.string.BananaFiltersSourceError", "assertFalse(\"Applying a rule list cannot silently enable filtering\""):
             self.assertIn(check, body)
 
+    def test_regex_capture_waits_for_actual_final_native_row(self):
+        source=QA.read_text()
+        self.assertIn('captureFinalRegexResult(instrumentation, editor[0], name + "-filter-preview")',source)
+        helper=source.split("private static boolean finalRegexRowVisible(",1)[1].split("private static void capture(",1)[0]
+        for check in ("R.string.BananaFilterHidden", "getItemAnimator().isRunning()", "TextInfoPrivacyCell",
+                      "text.getGlobalVisibleRect(visible)", "expected.contentEquals(text.getText())",
+                      "registerFrameCommitCallback(callback)", "committed.await(15",
+                      "writeScreenshot(instrumentation,name)"):
+            self.assertIn(check,helper)
+        self.assertNotIn("waitForIdleSync",helper)
+        self.assertNotIn("SystemClock.sleep",helper)
+
+    def test_selection_scope_capture_requires_actual_modal(self):
+        source=QA.read_text()
+        scope=source.split("private static void checkSelectionDraft(",1)[1].split("private static AlertDialog waitDialog(",1)[0]
+        for check in ("assertSame(\"Selection scope must retain its intended modal\"", "cancelled.isDismissed()",
+                      "decor.isAttachedToWindow()", "decor.hasWindowFocus()", "R.string.BananaFilterSelectionInfo",
+                      "cancelled.getButton(AlertDialog.BUTTON_NEUTRAL).isShown()",
+                      'captureImportPreview(instrumentation, screen, cancelled, name + "-filter-selection-scope")'):
+            self.assertIn(check,scope)
+
 if __name__ == "__main__":
     unittest.main()

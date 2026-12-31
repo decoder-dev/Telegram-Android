@@ -260,9 +260,14 @@ public class DialogSignatureFixtureTest {
         try {
             ioCall(palette+" actual screenshot",()->{
                 Bitmap bitmap=i.getUiAutomation().takeScreenshot();assertNotNull(bitmap);
+                Bitmap readable=bitmap;
                 try {
                     if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
-                    for(Ink region:ink)region.assertOn(bitmap);
+                    if(bitmap.getConfig()==Bitmap.Config.HARDWARE) {
+                        readable=bitmap.copy(Bitmap.Config.ARGB_8888,false);
+                        assertNotNull("Actual screenshot hardware pixels must be readable",readable);
+                    }
+                    for(Ink region:ink)region.assertOn(readable);
                     if(!publish)return null;
                     try(FileOutputStream out=new FileOutputStream(temporary)) {
                         assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));
@@ -270,6 +275,7 @@ public class DialogSignatureFixtureTest {
                     if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
                     return null;
                 } finally {
+                    if(readable!=null&&readable!=bitmap)readable.recycle();
                     bitmap.recycle();if(abandoned.get())temporary.delete();
                 }
             });
@@ -398,12 +404,16 @@ public class DialogSignatureFixtureTest {
         assertEquals("Local completed document must have file control",MediaActionDrawable.ICON_FILE,((RadialProgress2)field(doc,"radialProgress")).getIcon());
         Layout quoteAuthor=(Layout)field(reply,"replyNameLayout");
         AnimatedTextView botTitle=(AnimatedTextView)field(bar,"titleView");
+        assertFalse("Generic PDF reply must not reserve a reply thumbnail",(boolean)field(reply,"needReplyImage"));
+        assertFalse("Outgoing reply must draw its normal bubble",reply.getMessageObject().shouldDrawWithoutBackground());
+        int quoteX=reply.replyStartX-AndroidUtilities.dp(1)-(int)field(reply,"replyNameOffset")+AndroidUtilities.dp(10);
+        int quoteY=reply.replyStartY+AndroidUtilities.dp(3);
         return new Ink[]{
                 new Ink("PDF filename",doc,tx+offset,ty,title.getWidth(),title.getHeight(),Theme.getColor(Theme.key_chat_inFileNameText)),
                 new Ink("PDF metadata",doc,tx,iy,info.getWidth(),info.getHeight(),Theme.getColor(Theme.key_chat_inFileInfoText)),
                 new Ink("PDF transfer control",doc,bx,by,AndroidUtilities.dp(44),AndroidUtilities.dp(44),Theme.getColor(Theme.key_chat_inLoader)),
                 new Ink("Outgoing reply body",reply,reply.textX,reply.textY,reply.getWidth()-reply.textX,reply.getMessageObject().textHeight(),Theme.getColor(Theme.key_chat_messageTextOut)),
-                new Ink("Reply author",reply,reply.replyStartX+AndroidUtilities.dp(3),reply.replyStartY+AndroidUtilities.dp(3),quoteAuthor.getWidth(),quoteAuthor.getHeight(),quoteAuthor.getPaint().getColor()),
+                new Ink("Reply author",reply,quoteX,quoteY,quoteAuthor.getWidth(),quoteAuthor.getHeight(),quoteAuthor.getPaint().getColor()),
                 new Ink("Business bot title",botTitle,0,0,botTitle.getWidth(),botTitle.getHeight(),botTitle.getPaint().getColor())
         };
     }
