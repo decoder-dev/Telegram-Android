@@ -34,6 +34,8 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import org.telegram.messenger.banana.BananaDocumentInk;
+import org.telegram.messenger.banana.BananaThemePolicy;
 import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
@@ -1303,6 +1305,26 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     int buttonPressed;
     int videoButtonPressed;
     int miniButtonPressed;
+    private BananaDocumentInk documentInk;
+    private Drawable documentMenu;
+    private int documentMenuTint;
+
+    private boolean usesBundledDocumentInk() {
+        if (documentAttachType != DOCUMENT_ATTACH_TYPE_DOCUMENT || drawPhotoImage || drawPkPass
+                || hasLinkPreview || currentMessageObject == null || currentMessageObject.isOutOwner()
+                || currentMessageObject.type != MessageObject.TYPE_FILE || isCompactMode()
+                || (resourcesProvider != null && !resourcesProvider.usesUnmodifiedChatPalette())) return false;
+        final Theme.ThemeInfo theme = Theme.getActiveTheme();
+        return theme != null && theme.assetName != null && theme.pathToFile == null
+                && theme.currentAccentId < 100 && BananaThemePolicy.isAllowed(theme.name)
+                && theme == Theme.getTheme(theme.name);
+    }
+
+    private int documentInk(int role, int ink, int surface) {
+        if (documentInk == null) documentInk = new BananaDocumentInk();
+        return documentInk.get(role, ink, surface);
+    }
+
     int otherX;
     int otherY;
     private int lastWidth;
@@ -14233,6 +14255,21 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 menuDrawable = isDrawSelectionBackground() ? Theme.chat_msgInMenuSelectedDrawable : Theme.chat_msgInMenuDrawable;
             }
 
+            if (usesBundledDocumentInk()) {
+                final boolean selected = isDrawSelectionBackground();
+                final int surface = getThemedColor(selected ? Theme.key_chat_inBubbleSelected : Theme.key_chat_inBubble);
+                Theme.chat_docNamePaint.setColor(documentInk(BananaDocumentInk.TITLE, Theme.chat_docNamePaint.getColor(), surface));
+                Theme.chat_infoPaint.setColor(documentInk(BananaDocumentInk.INFO, Theme.chat_infoPaint.getColor(), surface));
+                final int tint = documentInk(BananaDocumentInk.MENU,
+                        getThemedColor(selected ? Theme.key_chat_inMenuSelected : Theme.key_chat_inMenu), surface);
+                if (documentMenu == null) documentMenu = getResources().getDrawable(R.drawable.msg_actions).mutate();
+                if (documentMenuTint != tint) {
+                    documentMenu.setColorFilter(new PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN));
+                    documentMenuTint = tint;
+                }
+                menuDrawable = documentMenu;
+            }
+
             float x;
             int titleY;
             int subtitleY;
@@ -24686,7 +24723,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (drawPhotoImage && currentMessageObject != null && currentMessageObject.hasMediaSpoilers() && currentMessageObject.isSensitive() && (!currentMessageObject.isMediaSpoilersRevealed || mediaSpoilerRevealProgress != 0 && mediaSpoilerRevealProgress < 1)) {
             radialProgress.iconScale *= mediaSpoilerRevealProgress;
         }
-        radialProgress.draw(canvas);
+        if (usesBundledDocumentInk()) {
+            radialProgress.drawWithIconColors(canvas,
+                    documentInk(BananaDocumentInk.ICON, getThemedColor(Theme.key_chat_inMediaIcon), getThemedColor(Theme.key_chat_inLoader)),
+                    documentInk(BananaDocumentInk.PRESSED_ICON, getThemedColor(Theme.key_chat_inMediaIconSelected), getThemedColor(Theme.key_chat_inLoaderSelected)));
+        } else {
+            radialProgress.draw(canvas);
+        }
 
         if (withPeriod) {
             canvas.save();

@@ -46144,6 +46144,12 @@ public class ChatActivity extends BaseFragment implements
         }
 
         @Override
+        public boolean usesUnmodifiedChatPalette() {
+            return chatTheme == null && wallpaper == null && animatingColors == null
+                    && !animationResources && !ownCompactResources;
+        }
+
+        @Override
         public boolean isCompactMode() {
             return ChatActivity.this.isCompactMode();
         }

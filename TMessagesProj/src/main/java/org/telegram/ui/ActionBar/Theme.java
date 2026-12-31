@@ -1905,6 +1905,9 @@ public class Theme {
             return Theme.chat_animatedEmojiTextColorFilter;
         }
 
+        /** Opt in only if the provider renders the global chat palette without overrides. */
+        default boolean usesUnmodifiedChatPalette() { return false; }
+
         /** A chat's provider answers for its dialog, see SharedConfig#isCompactMode(int, long). */
         default boolean isCompactMode() {
             return SharedConfig.compactMode;

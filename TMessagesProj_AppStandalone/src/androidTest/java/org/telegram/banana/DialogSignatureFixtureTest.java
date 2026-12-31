@@ -24,6 +24,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Test;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.banana.BananaDocumentInk;
+import org.telegram.messenger.banana.BananaPalette;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
@@ -355,6 +357,7 @@ public class DialogSignatureFixtureTest {
      * Match the native foreground ink in bounded regions inside each bubble. */
     private static final class Ink {
         final String label; final Rect rect; final int color;
+        int surface; double minimum;
         Ink(String label,View view,int x,int y,int width,int height,int color) {
             this.label=label;this.color=color;
             int[] screen=new int[2];view.getLocationOnScreen(screen);
@@ -362,7 +365,33 @@ public class DialogSignatureFixtureTest {
                     screen[0]+Math.min(view.getWidth(),x+width),screen[1]+Math.min(view.getHeight(),y+height));
             assertTrue(label+" must be visible in the actual cell",rect.width()>0&&rect.height()>0);
         }
-        void assertOn(Bitmap bitmap) {assertInk(bitmap,rect,color,label);}
+        Ink onSurface(int background, double ratio) {
+            surface=background;minimum=ratio;return this;
+        }
+        private static boolean near(int a,int b) {
+            return Math.abs(Color.red(a)-Color.red(b))<=2 && Math.abs(Color.green(a)-Color.green(b))<=2 &&
+                    Math.abs(Color.blue(a)-Color.blue(b))<=2;
+        }
+        void assertOn(Bitmap bitmap) {
+            assertInk(bitmap,rect,color,label);
+            if(minimum>0)assertContrast(bitmap,rect,color,surface,minimum,label);
+        }
+        static void assertContrast(Bitmap bitmap,Rect rect,int color,int surface,double minimum,String label) {
+            // Measure both actual flat-core colours; AA fringe or glyph bounding boxes alone
+            // are not evidence. The actual surface must also occur inside this same region.
+            int actualSurface=0,surfaces=0;
+            for(int y=rect.top;y<rect.bottom;y++)for(int x=rect.left;x<rect.right;x++) {
+                int value=bitmap.getPixel(x,y);
+                if(near(value,surface)) {actualSurface=value;surfaces++;}
+            }
+            assertTrue(label+" actual solid background missing",surfaces>=10);
+            int cores=0;
+            for(int y=rect.top;y<rect.bottom;y++)for(int x=rect.left;x<rect.right;x++) {
+                int value=bitmap.getPixel(x,y);
+                if(near(value,color)&&BananaPalette.contrast(value,actualSurface)>=minimum)cores++;
+            }
+            assertTrue(label+" actual foreground/background contrast < "+minimum,cores>=10);
+        }
         static void assertInk(Bitmap bitmap,Rect rect,int color,String label) {
             Rect bounds=new Rect(0,0,bitmap.getWidth(),bitmap.getHeight());
             assertTrue(label+" region must lie on screen",bounds.contains(rect));
@@ -390,6 +419,15 @@ public class DialogSignatureFixtureTest {
                 catch(AssertionError expected){rejected=true;}
                 assertTrue("Uniform region must not prove rendered text",rejected);
             }
+            // The old Graphite file control contained plenty of real ink but only 1.67:1.
+            int oldSurface=0xffdec692;
+            flat.eraseColor(oldSurface);
+            for(int y=4;y<12;y++)for(int x=4;x<12;x++)flat.setPixel(x,y,Color.WHITE);
+            Ink.assertInk(flat,rect,Color.WHITE,"two-colour control");
+            boolean rejected=false;
+            try {Ink.assertContrast(flat,rect,Color.WHITE,oldSurface,3.0,"old Graphite glyph");}
+            catch(AssertionError expected){rejected=true;}
+            assertTrue("Low-contrast foreground cannot pass on real two-colour ink alone",rejected);
         } finally {flat.recycle();}
     }
 
@@ -408,9 +446,18 @@ public class DialogSignatureFixtureTest {
         assertFalse("Outgoing reply must draw its normal bubble",reply.getMessageObject().shouldDrawWithoutBackground());
         int quoteX=reply.replyStartX-AndroidUtilities.dp(1)-(int)field(reply,"replyNameOffset")+AndroidUtilities.dp(10);
         int quoteY=reply.replyStartY+AndroidUtilities.dp(3);
+        int bubble=Theme.getColor(Theme.key_chat_inBubble),loader=Theme.getColor(Theme.key_chat_inLoader);
+        int name=BananaDocumentInk.resolve(Theme.getColor(Theme.key_chat_inFileNameText),bubble,4.7);
+        int metadata=BananaDocumentInk.resolve(Theme.getColor(Theme.key_chat_inFileInfoText),bubble,4.7);
+        int menu=BananaDocumentInk.resolve(Theme.getColor(Theme.key_chat_inMenu),bubble,3.2);
+        int glyph=BananaDocumentInk.resolve(Theme.getColor(Theme.key_chat_inMediaIcon),loader,3.2);
         return new Ink[]{
-                new Ink("PDF filename",doc,tx+offset,ty,title.getWidth(),title.getHeight(),Theme.getColor(Theme.key_chat_inFileNameText)),
-                new Ink("PDF metadata",doc,tx,iy,info.getWidth(),info.getHeight(),Theme.getColor(Theme.key_chat_inFileInfoText)),
+                new Ink("PDF filename",doc,tx+offset,ty,title.getWidth(),title.getHeight(),name).onSurface(bubble,4.5),
+                new Ink("PDF metadata",doc,tx,iy,info.getWidth(),info.getHeight(),metadata).onSurface(bubble,4.5),
+                new Ink("PDF menu dots",doc,(int)field(doc,"otherX"),(int)field(doc,"otherY"),
+                        AndroidUtilities.dp(24),AndroidUtilities.dp(24),menu).onSurface(bubble,3.0),
+                new Ink("PDF glyph on circular control",doc,bx+AndroidUtilities.dp(12),by+AndroidUtilities.dp(12),
+                        AndroidUtilities.dp(20),AndroidUtilities.dp(20),glyph).onSurface(loader,3.0),
                 new Ink("PDF transfer control",doc,bx,by,AndroidUtilities.dp(44),AndroidUtilities.dp(44),Theme.getColor(Theme.key_chat_inLoader)),
                 new Ink("Outgoing reply body",reply,reply.textX,reply.textY,reply.getWidth()-reply.textX,reply.getMessageObject().textHeight(),Theme.getColor(Theme.key_chat_messageTextOut)),
                 new Ink("Reply author",reply,quoteX,quoteY,quoteAuthor.getWidth(),quoteAuthor.getHeight(),quoteAuthor.getPaint().getColor()),

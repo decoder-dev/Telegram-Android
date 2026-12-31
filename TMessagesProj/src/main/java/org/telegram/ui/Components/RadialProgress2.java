@@ -347,6 +347,15 @@ public class RadialProgress2 {
 
     @Keep
     public void draw(Canvas canvas) {
+        draw(canvas, false, 0, 0);
+    }
+
+    /** Per-draw ink for a generic document. No theme binding or pressed state is mutated. */
+    public void drawWithIconColors(Canvas canvas, int normal, int pressed) {
+        draw(canvas, true, normal, pressed);
+    }
+
+    private void draw(Canvas canvas, boolean overrideIcon, int normal, int pressed) {
         if (mediaActionDrawable.getCurrentIcon() == MediaActionDrawable.ICON_NONE && mediaActionDrawable.getTransitionProgress() >= 1.0f || progressRect.isEmpty()) {
             return;
         }
@@ -385,10 +394,10 @@ public class RadialProgress2 {
         int color;
         if (isPressed) {
             if (iconPressedColorKey >= 0) {
-                mediaActionDrawable.setColor(color = getThemedColor(iconPressedColorKey));
+                mediaActionDrawable.setColor(color = overrideIcon ? pressed : getThemedColor(iconPressedColorKey));
                 mediaActionDrawable.setBackColor(getThemedColor(circlePressedColorKey));
             } else {
-                mediaActionDrawable.setColor(color = iconPressedColor);
+                mediaActionDrawable.setColor(color = overrideIcon ? pressed : iconPressedColor);
                 mediaActionDrawable.setBackColor(circlePressedColor);
             }
             if (circlePressedColorKey >= 0) {
@@ -398,10 +407,10 @@ public class RadialProgress2 {
             }
         } else {
             if (iconColorKey >= 0) {
-                mediaActionDrawable.setColor(color = getThemedColor(iconColorKey));
+                mediaActionDrawable.setColor(color = overrideIcon ? normal : getThemedColor(iconColorKey));
                 mediaActionDrawable.setBackColor(getThemedColor(circleColorKey));
             } else {
-                mediaActionDrawable.setColor(color = iconColor);
+                mediaActionDrawable.setColor(color = overrideIcon ? normal : iconColor);
                 mediaActionDrawable.setBackColor(circleColor);
             }
             if (circleColorKey >= 0) {
