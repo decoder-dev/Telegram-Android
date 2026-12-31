@@ -20,6 +20,17 @@ class FilterImportHandoffContract(unittest.TestCase):
         destroy = source.split("public void onFragmentDestroy()", 1)[1]
         self.assertIn("cancelImportHandoff.run()", destroy)
 
+    def test_pause_cancels_pending_handoff_before_framework_dismiss(self):
+        source = APP.read_text()
+        pause = source.split("public void onPause()", 1)[1].split("public void onResume()", 1)[0]
+        self.assertLess(pause.index("cancelImportHandoff.run()"), pause.index("super.onPause()"))
+        handoff = source.split("private void openPreviewAfterImportCloses(", 1)[1].split("private void previewImport(", 1)[0]
+        self.assertEqual(handoff.count("destroyed || isPaused() || isFinished"), 2)
+        self.assertIn("cancelled || cancelImportHandoff != this", handoff)
+        resume = source.split("public void onResume()", 1)[1].split("public void onBecomeFullyVisible()", 1)[0]
+        self.assertNotIn("previewImport", resume)
+        self.assertNotIn("cancelImportHandoff", resume)
+
     def test_native_preview_keeps_semantics_and_actual_frame(self):
         source = QA.read_text()
         helper = source.split("private static <T> T boundedImportCall(", 1)[1].split("private static void checkImportDialogs(", 1)[0]

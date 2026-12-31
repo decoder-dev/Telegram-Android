@@ -49,6 +49,11 @@ public final class BananaFiltersActivity extends BananaSettingsFragment {
         MessageFilters.addListener(currentAccount, changed);
         return super.createView(context);
     }
+    @Override public void onPause() {
+        // A detach initiated by pause must never schedule a preview for the next resume.
+        if (cancelImportHandoff != null) cancelImportHandoff.run();
+        super.onPause();
+    }
     @Override public void onResume() {
         super.onResume();
         if (store != null && !store.isCurrent()) { finishFragment(); return; }
@@ -154,7 +159,7 @@ public final class BananaFiltersActivity extends BananaSettingsFragment {
      * Do not stack a preview on the still-attached input window (and its IME). */
     private void openPreviewAfterImportCloses(AlertDialog source, String json) {
         final Activity owner = getParentActivity();
-        if (destroyed || owner == null || owner.isFinishing() || owner.isDestroyed() ||
+        if (destroyed || isPaused() || isFinished || owner == null || owner.isFinishing() || owner.isDestroyed() ||
                 getVisibleDialog() != source || source.getWindow() == null) return;
         final View decor = source.getWindow().getDecorView();
         if (!decor.isAttachedToWindow()) return;
@@ -164,7 +169,7 @@ public final class BananaFiltersActivity extends BananaSettingsFragment {
             private final Runnable finish = () -> {
                 if (cancelled || cancelImportHandoff != this) return;
                 run();
-                if (destroyed || owner.isFinishing() || owner.isDestroyed() ||
+                if (destroyed || isPaused() || isFinished || owner.isFinishing() || owner.isDestroyed() ||
                         getParentActivity() != owner || getParentLayout() == null ||
                         getParentLayout().getLastFragment() != BananaFiltersActivity.this ||
                         getVisibleDialog() != null || decor.isAttachedToWindow() ||
