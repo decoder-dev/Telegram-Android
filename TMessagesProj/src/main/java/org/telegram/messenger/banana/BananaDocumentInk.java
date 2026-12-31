@@ -6,14 +6,16 @@ public final class BananaDocumentInk {
     public static final int TITLE = 0, INFO = 1, MENU = 2, ICON = 3, PRESSED_ICON = 4;
     private final long[] pairs = new long[5];
     private final int[] overlays = new int[5];
+    private final int[] alternateSurfaces = new int[5];
     private final int[] results = new int[5];
 
-    public int get(int role, int ink, int surface, int overlay) {
+    public int get(int role, int ink, int surface, int alternateSurface, int overlay) {
         final long key = ((long) ink << 32) | (surface & 0xffffffffL);
-        if (pairs[role] != key || overlays[role] != overlay) {
+        if (pairs[role] != key || overlays[role] != overlay || alternateSurfaces[role] != alternateSurface) {
             pairs[role] = key;
             overlays[role] = overlay;
-            results[role] = resolve(ink, surface, overlay, role <= INFO ? 4.7 : 3.2);
+            alternateSurfaces[role] = alternateSurface;
+            results[role] = resolve(ink, surface, alternateSurface, overlay, role <= INFO ? 4.7 : 3.2);
         }
         return results[role];
     }
@@ -25,30 +27,37 @@ public final class BananaDocumentInk {
     }
 
     public static int resolve(int ink, int surface, int overlay, double minimum) {
+        return resolve(ink, surface, surface, overlay, minimum);
+    }
+
+    public static int resolve(int ink, int surface, int alternateSurface, int overlay, double minimum) {
         final int base = mix(surface, ink, ink >>> 24);
-        if (worstContrast(base, surface, overlay) >= minimum) return base;
-        final double dark = worstContrast(0xff000000, surface, overlay);
-        final double light = worstContrast(0xffffffff, surface, overlay);
+        if (worstContrast(base, surface, alternateSurface, overlay) >= minimum) return base;
+        final double dark = worstContrast(0xff000000, surface, alternateSurface, overlay);
+        final double light = worstContrast(0xffffffff, surface, alternateSurface, overlay);
         final int end = dark >= light ? 0xff000000 : 0xffffffff;
         if (Math.max(dark, light) < minimum) return ink;
         int lo = 0, hi = 255;
         while (hi - lo > 1) {
             int mid = (lo + hi) >>> 1;
-            if (worstContrast(mix(base, end, mid), surface, overlay) >= minimum) hi = mid;
+            if (worstContrast(mix(base, end, mid), surface, alternateSurface, overlay) >= minimum) hi = mid;
             else lo = mid;
         }
         final int result = mix(base, end, hi);
-        return worstContrast(result, surface, overlay) >= minimum ? result : end;
+        return worstContrast(result, surface, alternateSurface, overlay) >= minimum ? result : end;
     }
 
     /** The selection overlay is painted after normal cell content, and highlight animation
      * traverses all alpha values. Bounding each RGB channel by its two endpoints bounds
      * luminance over that whole interval, including previews that paint content after the overlay. */
-    static double worstContrast(int ink, int surface, int overlay) {
+    static double worstContrast(int ink, int surface, int alternateSurface, int overlay) {
         final int maxInk = bound(ink, mix(ink, overlay, overlay >>> 24), true);
         final int minInk = bound(ink, mix(ink, overlay, overlay >>> 24), false);
-        final int maxSurface = bound(surface, mix(surface, overlay, overlay >>> 24), true);
-        final int minSurface = bound(surface, mix(surface, overlay, overlay >>> 24), false);
+        // Without a final overlay, Classic fades between two actual opaque bubble colours.
+        final int surfaceHigh = bound(surface, alternateSurface, true);
+        final int surfaceLow = bound(surface, alternateSurface, false);
+        final int maxSurface = bound(surfaceHigh, mix(surfaceHigh, overlay, overlay >>> 24), true);
+        final int minSurface = bound(surfaceLow, mix(surfaceLow, overlay, overlay >>> 24), false);
         // Disjoint luminance ranges are required; otherwise they may have an identical
         // luminance during the animation even if comparing isolated endpoints looks good.
         final double inkLo = BananaPalette.luminance(minInk), inkHi = BananaPalette.luminance(maxInk);

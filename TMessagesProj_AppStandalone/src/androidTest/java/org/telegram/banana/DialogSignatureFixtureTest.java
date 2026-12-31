@@ -452,9 +452,10 @@ public class DialogSignatureFixtureTest {
         if(selectedOverlay==0xffff0000)selectedOverlay=0;
         assertEquals("Actual solid PDF preview surface required",255,Color.alpha(bubble));
         assertEquals("Actual solid PDF radial control required",255,Color.alpha(loader));
-        int name=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inFileNameText),bubble,selectedOverlay,4.7);
-        int metadata=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inFileInfoText),bubble,selectedOverlay,4.7);
-        int menu=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inMenu),bubble,selectedOverlay,3.2);
+        int alternate=selectedOverlay==0?doc.getThemedColor(Theme.key_chat_inBubbleSelected):bubble;
+        int name=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inFileNameText),bubble,alternate,selectedOverlay,4.7);
+        int metadata=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inFileInfoText),bubble,alternate,selectedOverlay,4.7);
+        int menu=BananaDocumentInk.resolve(doc.getThemedColor(Theme.key_chat_inMenu),bubble,alternate,selectedOverlay,3.2);
         int glyph=BananaDocumentInk.resolve(doc.getThemedColor(pressed?Theme.key_chat_inMediaIconSelected:Theme.key_chat_inMediaIcon),loader,selectedOverlay,3.2);
         // The official preview parent draws content after the underlying cell selection pass.
         // Its normal/pressed glyph is still measured against its actual own loader.

@@ -1327,7 +1327,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     private int documentInk(int role, int ink, int surface) {
         if (documentInk == null) documentInk = new BananaDocumentInk();
-        return documentInk.get(role, ink, surface, hasSelectionOverlay() ? getSelectionOverlayColor() : 0);
+        final int overlay = hasSelectionOverlay() ? getSelectionOverlayColor() : 0;
+        final int alternate = overlay == 0 && role <= BananaDocumentInk.MENU
+                ? getThemedColor(isDrawSelectionBackground() ? Theme.key_chat_inBubble : Theme.key_chat_inBubbleSelected)
+                : surface;
+        return documentInk.get(role, ink, surface, alternate, overlay);
     }
 
     int otherX;
