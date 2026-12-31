@@ -548,7 +548,7 @@ public class DialogSignatureFixtureTest {
                         container.setLayoutDirection(n==3?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
                         Bundle args=new Bundle();args.putLong("user_id",PEER);
                         ChatActivity chat=new ChatActivity(args);chat.setCurrentAccount(0);
-                        provider.set(chat.new ThemeDelegate());
+                        provider.set(chat.createThemeDelegate());
                         assertTrue("Fixture must use unmodified native chat theme delegate",provider.get().usesUnmodifiedChatPalette());
                         BusinessBotButton bar=new BusinessBotButton(activity,chat,null);
                         bar.set(PEER,BOT,null,0);
