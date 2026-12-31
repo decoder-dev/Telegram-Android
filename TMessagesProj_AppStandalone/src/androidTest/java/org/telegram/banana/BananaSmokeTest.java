@@ -1437,7 +1437,11 @@ public class BananaSmokeTest {
             if (preview != null) return preview;
             SystemClock.sleep(50);
         }
-        throw new AssertionError("Import preview did not become visible after previous window detached");
+        String state = boundedImportCall("preview handoff terminal state", () ->
+                "oldAttached=" + oldDecor.isAttachedToWindow() + ", oldShowing=" + input.isShowing() + ", oldDismissed=" + input.isDismissed() +
+                ", visibleSource=" + (screen.getVisibleDialog() == input) + ", visibleNone=" + (screen.getVisibleDialog() == null) +
+                ", paused=" + screen.isPaused() + ", finished=" + screen.isFinished, true);
+        throw new AssertionError("Import preview did not become visible after previous window detached: " + state);
     }
 
     /** Captures the real focused preview frame; no global looper-idle dependency. */

@@ -160,40 +160,78 @@ public final class BananaFiltersActivity extends BananaSettingsFragment {
     private void openPreviewAfterImportCloses(AlertDialog source, String json) {
         final Activity owner = getParentActivity();
         if (destroyed || isPaused() || isFinished || owner == null || owner.isFinishing() || owner.isDestroyed() ||
-                getVisibleDialog() != source || source.getWindow() == null) return;
+                getVisibleDialog() != source || source.getWindow() == null) {
+            android.util.Log.d("BananaFilterHandoff", "initial_owner_or_source_invalid");
+            return;
+        }
         final View decor = source.getWindow().getDecorView();
-        if (!decor.isAttachedToWindow()) return;
+        if (!decor.isAttachedToWindow()) {
+            android.util.Log.d("BananaFilterHandoff", "initial_window_not_attached");
+            return;
+        }
         if (cancelImportHandoff != null) cancelImportHandoff.run();
         final class Handoff implements View.OnAttachStateChangeListener, Runnable {
-            private boolean cancelled;
-            private final Runnable finish = () -> {
-                if (cancelled || cancelImportHandoff != this) return;
-                run();
-                if (destroyed || isPaused() || isFinished || owner.isFinishing() || owner.isDestroyed() ||
-                        getParentActivity() != owner || getParentLayout() == null ||
-                        getParentLayout().getLastFragment() != BananaFiltersActivity.this ||
-                        getVisibleDialog() != null || decor.isAttachedToWindow() ||
-                        !store.isCurrent()) return;
-                previewImport(json);
+            private boolean cancelled, loggedAwaitingDismiss;
+            private final Runnable finish = new Runnable() {
+                @Override public void run() {
+                    if (cancelled || cancelImportHandoff != Handoff.this) return;
+                    if (destroyed || isPaused() || isFinished || owner.isFinishing() || owner.isDestroyed() ||
+                            getParentActivity() != owner || getParentLayout() == null ||
+                            getParentLayout().getLastFragment() != BananaFiltersActivity.this ||
+                            !store.isCurrent()) {
+                        android.util.Log.d("BananaFilterHandoff", "owner_inactive");
+                        Handoff.this.run();
+                        return;
+                    }
+                    android.app.Dialog visible = getVisibleDialog();
+                    if (visible != null && visible != source) {
+                        android.util.Log.d("BananaFilterHandoff", "different_dialog");
+                        Handoff.this.run();
+                        return;
+                    }
+                    // Android's Dialog.removeViewImmediate dispatches detach *before*
+                    // its asynchronous OnDismissListener clears BaseFragment.visibleDialog.
+                    // The old source reference is transient, not a different dialog.
+                    if (decor.isAttachedToWindow() || visible == source) {
+                        if (!loggedAwaitingDismiss) {
+                            loggedAwaitingDismiss = true;
+                            android.util.Log.d("BananaFilterHandoff", "await_framework_dismiss");
+                        }
+                        AndroidUtilities.runOnUIThread(this, 50);
+                        return;
+                    }
+                    Handoff.this.run();
+                    android.util.Log.d("BananaFilterHandoff", "old_window_and_reference_removed");
+                    previewImport(json);
+                }
+            };
+            private final Runnable timeout = () -> {
+                if (!cancelled && cancelImportHandoff == this) {
+                    android.util.Log.d("BananaFilterHandoff", "detach_or_dismiss_timeout");
+                    run();
+                }
             };
             @Override public void onViewAttachedToWindow(View view) { }
             @Override public void onViewDetachedFromWindow(View view) {
-                // Run after the old window's detach/dismiss dispatch completes.
+                android.util.Log.d("BananaFilterHandoff", "old_window_detached");
+                AndroidUtilities.cancelRunOnUIThread(finish);
                 AndroidUtilities.runOnUIThread(finish);
             }
             @Override public void run() {
                 cancelled = true;
                 decor.removeOnAttachStateChangeListener(this);
                 AndroidUtilities.cancelRunOnUIThread(finish);
-                AndroidUtilities.cancelRunOnUIThread(this);
+                AndroidUtilities.cancelRunOnUIThread(timeout);
                 if (cancelImportHandoff == this) cancelImportHandoff = null;
             }
         }
         Handoff handoff = new Handoff();
         cancelImportHandoff = handoff;
         decor.addOnAttachStateChangeListener(handoff);
-        // If the old window never detaches, no stale preview may be opened.
-        AndroidUtilities.runOnUIThread(handoff, 5000);
+        // Only one bounded handoff. The old window and framework reference
+        // must both disappear; timeout, pause or destruction removes all work.
+        android.util.Log.d("BananaFilterHandoff", "scheduled");
+        AndroidUtilities.runOnUIThread(handoff.timeout, 5000);
     }
     private void previewImport(String json) {
         // Also reached from an asynchronous download, which can finish after the activity went away.
