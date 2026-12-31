@@ -82,9 +82,51 @@ def assert_launch(result):
             and "Error:" not in result,"launcher did not start exact activity")
 
 
+OFFLINE_STATE = {"airplane_mode_on":"1","wifi_on":"0","mobile_data":"0"}
+
+
 def assert_offline(values):
-    require(values=={"airplane_mode_on":"1","wifi_on":"0","mobile_data":"0"},
+    require(values==OFFLINE_STATE,
             "airplane mode/Wi-Fi/mobile data offline state not verified")
+
+
+def read_offline(adb, record, stage, deadline=None, clock=time.monotonic):
+    """Read only the original exact Global settings; never synthesize or fix a value."""
+    raw = {}
+    error = None
+    key = None
+    try:
+        for key in OFFLINE_STATE:
+            timeout = 180 if deadline is None else min(5, deadline-clock())
+            require(timeout > 0, "offline settings read deadline expired")
+            raw[key] = adb("shell","settings","get","global",key,timeout=timeout)
+        return {key:value.strip() for key,value in raw.items()}
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        error = type(exc).__name__
+        raise
+    finally:
+        # Keep exact command stdout, including partial reads and wrong/missing
+        # values, before any strict comparison or timeout can discard evidence.
+        record({"stage":stage,"raw":raw,"error":error,"failed_key":key if error else None})
+
+
+def settle_offline(adb, record, *, timeout=30, clock=time.monotonic, sleep=time.sleep):
+    """Only before the first install, allow initial OS radio state to settle.
+    Two consecutive exact complete snapshots are mandatory; a command error,
+    missing read or missed deadline cannot count as success.
+    """
+    deadline = clock()+timeout
+    consecutive = 0
+    while clock()<deadline:
+        values = read_offline(adb,record,"initial-settle",deadline,clock)
+        if clock()>=deadline:
+            break
+        consecutive = consecutive+1 if values==OFFLINE_STATE else 0
+        if consecutive==2:
+            assert_offline(values)
+            return
+        sleep(min(0.5,max(0,deadline-clock())))
+    raise ValueError("airplane mode/Wi-Fi/mobile data offline state not verified before install (settle deadline)")
 
 
 def smoke(a):
@@ -108,9 +150,12 @@ def smoke(a):
     def adb(*args, **kwargs):
         return run("adb", "-s", a.serial, *args, **kwargs)
 
+    def record_offline(snapshot):
+        with (a.output/"offline-readbacks.jsonl").open("a") as stream:
+            stream.write(json.dumps(snapshot)+"\n")
+
     def verify_offline(stage=None):
-        values={key:adb("shell","settings","get","global",key).strip()
-                for key in ("airplane_mode_on","wifi_on","mobile_data")}
+        values=read_offline(adb,record_offline,stage or "checkpoint")
         assert_offline(values)
         if stage is not None:(a.output/f"offline-{stage}.json").write_text(json.dumps(values)+"\n")
 
@@ -203,10 +248,13 @@ def smoke(a):
         adb("shell","cmd","connectivity","airplane-mode","enable")
         adb("shell","svc","wifi","disable")
         adb("shell","svc","data","disable")
-        verify_offline("before-install")
+        settle_offline(adb,record_offline)
         locale=adb("shell","getprop","persist.sys.locale").strip() or adb("shell","getprop","ro.product.locale").strip()
         require(re.fullmatch(r"en(?:[-_][A-Za-z]{2,8})?",locale) is not None,"fresh English emulator required")
         adb("logcat","-b","crash","-b","events","-c")
+        # Fresh strict read immediately before install; no application is
+        # installed if initial settlement or this final read fails.
+        verify_offline("before-install")
         require("Success" in adb("install","--no-streaming",a.old,timeout=300), "previous APK install failed")
         before = state("previous")
         require(before["version_code"] == baseline_code, "old version mismatch")
