@@ -37,6 +37,8 @@ public class MessageDrawable extends Drawable {
     public Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Paint selectedPaint;
     private Paint glassRimPaint;
+    private LinearGradient glassRimShader;
+    private Matrix glassRimMatrix;
     private int glassRimTop = -1, glassRimSides = -1, glassRimBottom = -1;
     private int glassRimY1, glassRimY2;
     private int currentColor;
@@ -630,16 +632,27 @@ public class MessageDrawable extends Drawable {
             glassRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             glassRimPaint.setStyle(Paint.Style.STROKE);
         }
-        if (top != glassRimTop || sides != glassRimSides || bottom != glassRimBottom
-                || glassRimY1 != bounds.top || glassRimY2 != bounds.bottom) {
+        // Shared native drawables visit many cells with different vertical bounds.
+        // The rim colors depend only on the three strengths, not on the palette
+        // or position. Keep a unit gradient and move it with a reusable matrix.
+        final boolean newShader = glassRimShader == null || top != glassRimTop
+                || sides != glassRimSides || bottom != glassRimBottom;
+        if (newShader) {
             glassRimTop = top; glassRimSides = sides; glassRimBottom = bottom;
-            glassRimY1 = bounds.top; glassRimY2 = bounds.bottom;
-            glassRimPaint.setShader(new LinearGradient(0, bounds.top, 0, bounds.bottom,
+            glassRimShader = new LinearGradient(0, 0, 0, 1,
                     new int[]{org.telegram.messenger.banana.BananaGlassStyle.highlightColor(top),
                             org.telegram.messenger.banana.BananaGlassStyle.highlightColor(sides),
                             org.telegram.messenger.banana.BananaGlassStyle.highlightColor(bottom)},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
         }
+        if (newShader || glassRimY1 != bounds.top || glassRimY2 != bounds.bottom) {
+            glassRimY1 = bounds.top; glassRimY2 = bounds.bottom;
+            if (glassRimMatrix == null) glassRimMatrix = new Matrix();
+            glassRimMatrix.setScale(1f, (float) bounds.bottom - bounds.top);
+            glassRimMatrix.postTranslate(0f, bounds.top);
+            glassRimShader.setLocalMatrix(glassRimMatrix);
+        }
+        if (newShader) glassRimPaint.setShader(glassRimShader);
         glassRimPaint.setStrokeWidth(Math.max(1f, AndroidUtilities.dpf2(0.8f)));
         glassRimPaint.setAlpha(alpha);
         canvas.drawPath(makePath(cache), glassRimPaint);

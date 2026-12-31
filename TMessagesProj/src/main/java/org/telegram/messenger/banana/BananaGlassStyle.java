@@ -13,8 +13,10 @@ public final class BananaGlassStyle {
 
     /** Text and attachment controls are content surfaces, unlike photo/video backgrounds. */
     public static boolean isContentCard(boolean mediaBackground, boolean document,
-                                        boolean music, boolean voice) {
-        return !mediaBackground || document || music || voice;
+                                        boolean music, boolean voice, boolean visualMedia) {
+        // A caption can clear mediaBackground even when the native shape
+        // still belongs to a photo/video album. That is not a content card.
+        return !visualMedia && (!mediaBackground || document || music || voice);
     }
 
     public static int highlightColor(int strength) {

@@ -21,10 +21,14 @@ public class BananaGlassStyleTest {
         assertEquals(BananaGlassStyle.fillColor(0xff123456, 100), BananaGlassStyle.fillColor(0xff123456, 101));
     }
     @Test public void joinedTextAndAttachmentCardsUseContentSurfaceNotImageSurface() {
-        assertTrue(BananaGlassStyle.isContentCard(false, false, false, false));
-        assertTrue(BananaGlassStyle.isContentCard(true, true, false, false));
-        assertTrue(BananaGlassStyle.isContentCard(true, false, true, false));
-        assertTrue(BananaGlassStyle.isContentCard(true, false, false, true));
-        assertFalse(BananaGlassStyle.isContentCard(true, false, false, false));
+        assertTrue(BananaGlassStyle.isContentCard(false, false, false, false, false));
+        assertTrue(BananaGlassStyle.isContentCard(true, true, false, false, false));
+        assertTrue(BananaGlassStyle.isContentCard(true, false, true, false, false));
+        assertTrue(BananaGlassStyle.isContentCard(true, false, false, true, false));
+        assertFalse(BananaGlassStyle.isContentCard(true, false, false, false, false));
+        assertFalse("Captioned actual media must stay excluded even with a non-media background",
+                BananaGlassStyle.isContentCard(false, false, false, false, true));
+        assertFalse("Visual attachment classification wins over an ambiguous document flag",
+                BananaGlassStyle.isContentCard(false, true, false, false, true));
     }
 }

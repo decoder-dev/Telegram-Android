@@ -16547,12 +16547,50 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         // TYPE_MEDIA is also used for tail-less joined text bubbles and grouped
         // file/audio cards. Do not mistake a document card for image content:
         // preserve its native grouping/path but give it the same glass edge.
-        if (customPaint == null && !isCompactMode() && currentMessageObject != null
-                && org.telegram.messenger.banana.BananaGlassStyle.isContentCard(
-                        mediaBackground, documentAttachType == DOCUMENT_ATTACH_TYPE_DOCUMENT,
-                        currentMessageObject.isMusic(), currentMessageObject.isVoice())) {
+        if (customPaint == null && currentBackgroundDrawable.isMediaType() && !isCompactMode()
+                && org.telegram.messenger.banana.BananaHooks.glassBubbles(currentAccount)
+                && isBananaContentCard(currentMessageObject, mediaBackground, documentAttachType)) {
             currentBackgroundDrawable.drawGlassContentCardRim(canvas, cache, currentAccount);
         }
+    }
+
+    private static boolean isBananaContentCard(MessageObject message, boolean mediaBackground, int attachmentType) {
+        if (message == null) return false;
+        // Captioned/pinned visual messages can use a tail-less TYPE_MEDIA
+        // drawable and a non-media background. Classify the actual native
+        // message and attachment, not just its current background geometry.
+        final boolean visualMedia;
+        switch (message.type) {
+            case MessageObject.TYPE_PHOTO:
+            case MessageObject.TYPE_VIDEO:
+            case MessageObject.TYPE_ROUND_VIDEO:
+            case MessageObject.TYPE_GIF:
+            case MessageObject.TYPE_STICKER:
+            case MessageObject.TYPE_ANIMATED_STICKER:
+            case MessageObject.TYPE_EMOJIS:
+            case MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW:
+            case MessageObject.TYPE_PAID_MEDIA:
+            case MessageObject.TYPE_STORY:
+            case MessageObject.TYPE_STORY_MENTION:
+            case MessageObject.TYPE_ACTION_PHOTO:
+            case MessageObject.TYPE_SUGGEST_PHOTO:
+            case MessageObject.TYPE_ACTION_WALLPAPER:
+            case MessageObject.TYPE_GEO:
+                visualMedia = true;
+                break;
+            default:
+                visualMedia = attachmentType == DOCUMENT_ATTACH_TYPE_VIDEO
+                        || attachmentType == DOCUMENT_ATTACH_TYPE_GIF
+                        || attachmentType == DOCUMENT_ATTACH_TYPE_STICKER
+                        || attachmentType == DOCUMENT_ATTACH_TYPE_ROUND
+                        || attachmentType == DOCUMENT_ATTACH_TYPE_STORY
+                        || attachmentType == DOCUMENT_ATTACH_TYPE_WALLPAPER
+                        || attachmentType == DOCUMENT_ATTACH_TYPE_THEME;
+                break;
+        }
+        return !visualMedia && org.telegram.messenger.banana.BananaGlassStyle.isContentCard(
+                mediaBackground, attachmentType == DOCUMENT_ATTACH_TYPE_DOCUMENT,
+                message.isMusic(), message.isVoice(), visualMedia);
     }
 
     public void setDelegate(ChatMessageCellDelegate chatMessageCellDelegate) {
