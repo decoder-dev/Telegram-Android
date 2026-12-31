@@ -78,9 +78,9 @@ class DedicatedDestroyTest(unittest.TestCase):
 
     def test_unresolved_live_executable_is_not_absent(self):
         entry=Path("/proc/123")
-        with patch.object(destroy,"process_identity",return_value=(100,self.args)),patch.object(Path,"resolve",side_effect=FileNotFoundError),patch.object(destroy,"live_start",return_value=100):
+        with patch.object(destroy,"process_identity",return_value=(100,self.args)),patch.object(Path,"readlink",return_value=self.exe),patch.object(Path,"resolve",side_effect=FileNotFoundError),patch.object(destroy,"live_start",return_value=100):
             with self.assertRaises(ValueError):destroy.inspect_entry(entry,self.sdk)
-        with patch.object(destroy,"process_identity",return_value=(100,self.args)),patch.object(Path,"resolve",side_effect=FileNotFoundError),patch.object(destroy,"live_start",return_value=None):
+        with patch.object(destroy,"process_identity",return_value=(100,self.args)),patch.object(Path,"readlink",return_value=self.exe),patch.object(Path,"resolve",side_effect=FileNotFoundError),patch.object(destroy,"live_start",return_value=None):
             self.assertIsNone(destroy.inspect_entry(entry,self.sdk))
 
     def test_scoped_avd_cleanup_preserves_siblings_and_rejects_unsafe_targets(self):
@@ -155,3 +155,20 @@ class DedicatedDestroyTest(unittest.TestCase):
         with patch.object(destroy.os,"pidfd_open",return_value=17),patch.object(destroy.os,"close"),patch.object(destroy,"inspect_entry",return_value=(123,100)),patch.object(destroy,"adb_present",return_value=True),patch.object(destroy,"verify_scope_proof",side_effect=ValueError("stale")),patch.object(destroy.signal,"pidfd_send_signal") as kill:
             with self.assertRaises(ValueError):destroy.terminate((123,100),self.sdk)
             kill.assert_not_called()
+
+    def test_unrelated_deleted_executable_not_mistaken_for_guest(self):
+        entry=Path("/proc/123")
+        with patch.object(destroy,"process_identity",return_value=(100,[b"unrelated"])),patch.object(Path,"readlink",return_value=Path("/usr/bin/unrelated (deleted)")),patch.object(Path,"resolve",side_effect=FileNotFoundError) as resolve:
+            self.assertIsNone(destroy.inspect_entry(entry,self.sdk))
+            resolve.assert_not_called()
+        # Different argv[0] is not sufficient to hide a candidate executable.
+        with patch.object(destroy,"process_identity",return_value=(100,[b"unrelated"])),patch.object(Path,"readlink",return_value=Path(str(self.exe)+" (deleted)")),patch.object(Path,"resolve",side_effect=FileNotFoundError),patch.object(destroy,"live_start",return_value=100),contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(ValueError):destroy.inspect_entry(entry,self.sdk)
+            self.assertEqual(out.getvalue(),"LIVE_DESTROY_FAILURE=live_process_identity_unresolved\n")
+
+    def test_identity_failure_category_contains_no_path_or_private_arguments(self):
+        entry=Path("/proc/123")
+        args=[b"qemu-system-x86_64",b"-avd",b"private-other-avd",b"-port",b"5554"]
+        with patch.object(destroy,"process_identity",return_value=(100,args)),patch.object(Path,"readlink",return_value=self.exe),patch.object(Path,"resolve",return_value=self.exe),patch.object(Path,"stat",return_value=Mock(st_uid=os.getuid())),contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(ValueError):destroy.inspect_entry(entry,self.sdk)
+            self.assertEqual(out.getvalue(),"LIVE_DESTROY_FAILURE=unexpected_avd\n")

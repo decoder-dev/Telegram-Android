@@ -44,20 +44,32 @@ def process_identity(entry):
     return start,args
 
 
-def dedicated(args, executable, sdk, uid):
-    if uid != os.getuid() or not executable.is_relative_to(sdk/"emulator"):
-        return False
+def identity_failure(args, executable, sdk, uid):
+    if uid!=os.getuid():
+        return "foreign_uid"
+    if not executable.is_relative_to(sdk/"emulator"):
+        return "foreign_sdk"
     if not EMULATOR.fullmatch(executable.name):
-        return False
-    # Only exact AVD selection and explicitly proven dedicated serial/port.
-    selectors = [arg[1:] for arg in args[1:] if arg.startswith(b"@")]
+        return "unexpected_executable"
+    selectors=[arg[1:] for arg in args[1:] if arg.startswith(b"@")]
     selectors += [args[i+1] for i,arg in enumerate(args[:-1]) if arg==b"-avd"]
-    if selectors != [AVD.encode()]:
-        return False
-    ports = [args[i+1] for i,arg in enumerate(args[:-1]) if arg==b"-port"]
-    return args.count(b"-port")==1 and ports==[b"5554"] and not any(
-        arg==b"-ports" or arg.startswith((b"-ports=",b"-port=",b"-avd="))
-        for arg in args)
+    if selectors!=[AVD.encode()]:
+        return "unexpected_avd"
+    ports=[args[i+1] for i,arg in enumerate(args[:-1]) if arg==b"-port"]
+    if args.count(b"-port")!=1 or ports!=[b"5554"] or any(
+        arg==b"-ports" or arg.startswith((b"-ports=",b"-port=",b"-avd=")) for arg in args):
+        return "unexpected_port"
+    return None
+
+
+def dedicated(args, executable, sdk, uid):
+    return identity_failure(args,executable,sdk,uid) is None
+
+
+def destroy_require(ok,category):
+    if not ok:
+        print("LIVE_DESTROY_FAILURE="+category,flush=True)
+        raise ValueError("teardown identity or state unavailable")
 
 
 def inspect_entry(entry, sdk):
@@ -65,25 +77,34 @@ def inspect_entry(entry, sdk):
         identity = process_identity(entry)
         if identity is None:
             return None
-        start, args = identity
+        start,args=identity
         if not any(args):
-            # Linux kernel threads have no userspace command line.
             return None
-        named = bool(args and EMULATOR.fullmatch(os.fsdecode(args[0]).rsplit("/",1)[-1]))
+        named=bool(EMULATOR.fullmatch(os.fsdecode(args[0]).rsplit("/",1)[-1]))
         try:
-            executable = (entry/"exe").resolve(strict=True)
+            # Procfs readlink gives the actual executable pathname even if its
+            # target no longer exists (" (deleted)"). Only classify unrelated
+            # processes by both argv[0] and executable basename; candidates
+            # still require canonical, live SDK executable proof below.
+            linked=(entry/"exe").readlink()
+            linked_name=linked.name.removesuffix(" (deleted)")
+            if not named and not EMULATOR.fullmatch(linked_name):
+                return None
+            executable=(entry/"exe").resolve(strict=True)
         except PermissionError:
             if named or entry.stat().st_uid==os.getuid():
+                print("LIVE_DESTROY_FAILURE=candidate_or_same_uid_exe_permission",flush=True)
+                raise
+            # If readlink identified a candidate, never skip it on permission.
+            if "linked_name" in locals() and EMULATOR.fullmatch(linked_name):
+                print("LIVE_DESTROY_FAILURE=candidate_exe_permission",flush=True)
                 raise
             return None
-        if not named and not EMULATOR.fullmatch(executable.name):
-            return None
-        require(dedicated(args,executable,sdk,entry.stat().st_uid))
+        failure=identity_failure(args,executable,sdk,entry.stat().st_uid)
+        destroy_require(failure is None,failure)
         return int(entry.name),start
     except (FileNotFoundError,ProcessLookupError):
-        # A missing /proc/PID/exe symlink target is NOT necessarily process
-        # exit (deleted executable, unresolved mount, etc.). Recheck liveness.
-        require(live_start(entry) is None)
+        destroy_require(live_start(entry) is None,"live_process_identity_unresolved")
         return None
 
 
@@ -95,19 +116,22 @@ def guests(sdk):
         try:
             candidate=inspect_entry(entry,sdk)
         except PermissionError:
-            # Other users' unrelated processes need not be inspected, but an
-            # emulator candidate may not be hidden by an unreadable executable.
             try:
                 args=(entry/"cmdline").read_bytes().split(b"\0")
             except OSError:
-                if entry.stat().st_uid==os.getuid():
-                    raise
+                destroy_require(entry.stat().st_uid!=os.getuid(),"same_uid_process_unreadable")
                 continue
-            require(not args or not EMULATOR.fullmatch(os.fsdecode(args[0]).rsplit("/",1)[-1]))
-            continue
+            destroy_require(not args or not EMULATOR.fullmatch(os.fsdecode(args[0]).rsplit("/",1)[-1]),
+                            "candidate_cmdline_permission")
+            # Same-UID or known candidate errors must not disappear via fallback.
+            destroy_require(entry.stat().st_uid!=os.getuid(),"same_uid_process_permission")
+            # Foreign candidate with unusual argv could be identified in exe;
+            # the exception path cannot establish otherwise, so fail closed.
+            destroy_require(False,"foreign_process_candidate_permission")
         if candidate is not None:
             found.append(candidate)
-    require(len(found)<=1)
+    destroy_require(len(found)<=1,"multiple_emulator_candidates")
+    marker("guest_process_scan_complete")
     return found
 
 
@@ -133,7 +157,7 @@ def terminate(identity,sdk):
         current=inspect_entry(Path("/proc")/str(pid),sdk)
         if current is None:
             return
-        require(current==(pid,start))
+        destroy_require(current==(pid,start),"pid_identity_changed")
         adb_present()  # Refuse unrelated or malformed inventory immediately before signal.
         verify_scope_proof()  # Never signal on an absent or stale run ownership proof.
         signal.pidfd_send_signal(fd,signal.SIGKILL)
@@ -253,7 +277,7 @@ def destroy():
             cleanup_avd()
             return
         time.sleep(2)
-    raise ValueError("disposable guest still present")
+    destroy_require(False,"guest_absence_timeout")
 
 
 if __name__=="__main__":

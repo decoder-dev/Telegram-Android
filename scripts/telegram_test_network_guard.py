@@ -131,10 +131,10 @@ def no_preexisting_identity(serial, allowed=()):
                                adb_shell(serial,"pm","list","packages","-3"),allowed)
 
 
-def guest_read(serial, stage, *args):
+def guest_read(serial, stage, *args, timeout=120):
     checkpoint(stage)
     try:
-        return adb_shell(serial,*args)
+        return adb_shell(serial,*args,timeout=timeout)
     except GuardCommandError as exc:
         print("LIVE_GUARD_COMMAND_FAILURE="+exc.category,flush=True)
         raise
@@ -149,13 +149,48 @@ def guest_read(serial, stage, *args):
         raise
 
 
-def guest_paths_safe(serial):
-    checkpoint("guest_proxy_routes")
-    values=[guest_read(serial,stage,"settings","get","global",key)
+def guest_proxy_values(serial):
+    return [guest_read(serial,stage,"settings","get","global",key)
             for stage,key in zip(("guest_read_http_proxy","guest_read_proxy_host","guest_read_proxy_port",
                                   "guest_read_proxy_exclusions","guest_read_pac_url","guest_read_http_pac"),PROXY_SETTINGS,strict=True)]
-    routes=[guest_read(serial,stage,"ip","route","get",ip)
-            for stage,ip in zip(("guest_read_route_1","guest_read_route_2","guest_read_route_3"),DC4,strict=True)]
+
+
+def guest_routes_ready(serial):
+    # adbd root readiness does not prove netd's default route is ready.
+    # Retry only the exact read-only, unmarked lookups; no interface/mark/UID
+    # override, ping, socket, policy or route changes, including after locking.
+    deadline=time.monotonic()+30
+    retry=False
+    while True:
+        routes=[]
+        try:
+            for stage,ip in zip(("guest_read_route_1","guest_read_route_2","guest_read_route_3"),DC4,strict=True):
+                remaining=deadline-time.monotonic()
+                if remaining<=0:
+                    guest_require(False,"guest_route_readiness_timeout")
+                routes.append(guest_read(serial,stage,"ip","route","get",ip,timeout=min(5,remaining)))
+            if retry:
+                checkpoint("guest_routes_ready_after_retry")
+            return routes,retry
+        except GuardCommandError as exc:
+            if exc.category!="route_unreachable":
+                raise
+            remaining=deadline-time.monotonic()
+            if remaining<=0:
+                guest_require(False,"guest_route_readiness_timeout")
+            retry=True
+            checkpoint("guest_route_readiness_retry")
+            time.sleep(min(2,remaining))
+
+
+def guest_paths_safe(serial):
+    checkpoint("guest_proxy_routes")
+    values=guest_proxy_values(serial)
+    routes,retried=guest_routes_ready(serial)
+    if retried:
+        # Avoid relying on proxy settings read before the readiness wait.
+        checkpoint("guest_refresh_proxy_after_route_retry")
+        values=guest_proxy_values(serial)
     links=guest_read(serial,"guest_read_links","ip","-o","link","show")
     connectivity=guest_read(serial,"guest_read_connectivity","dumpsys","connectivity")
     for stage,route in zip(("guest_validate_route_1","guest_validate_route_2","guest_validate_route_3"),routes,strict=True):
