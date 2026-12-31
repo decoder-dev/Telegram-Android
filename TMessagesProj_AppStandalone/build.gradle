@@ -9,6 +9,17 @@ if (bananaLiveTestX86Value != null && bananaLiveTestX86Value != 'true') {
     throw new GradleException("bananaLiveTestX86_64 must be true or absent")
 }
 def bananaLiveTestX86Only = bananaLiveTestX86Value == 'true'
+if (bananaLiveTestX86Only) {
+    // Do not prune variants or alter the plugin graph; allow only the exact
+    // reviewed debug+instrumentation request. No release task in this mode.
+    def allowed = [':TMessagesProj:verifyBananaReleaseCredentials',
+                   ':TMessagesProj_AppStandalone:assembleAfatDebug',
+                   ':TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest'] as Set
+    def requested = gradle.startParameter.taskNames
+    if (requested.size() != allowed.size() || requested.toSet() != allowed) {
+        throw new GradleException("TEST_DC_X86_64_REQUIRES_EXACT_DEBUG_TASKS")
+    }
+}
 
 repositories {
     google()
@@ -83,11 +94,6 @@ android {
         jniLibs {
             useLegacyPackaging = true
             keepDebugSymbols += ["**/libpython.zip.so", "**/libffmpeg.zip.so"]
-            // IDE injected ABI limits native compilation, not necessarily all AAR contents.
-            // Keep the actual app AND instrumentation native ZIP inventory x86_64 only.
-            if (bananaLiveTestX86Only) {
-                excludes += ["**/armeabi-v7a/**", "**/arm64-v8a/**", "**/x86/**"]
-            }
         }
     }
 
@@ -169,15 +175,6 @@ android {
 
     lint {
         checkReleaseBuilds = false
-    }
-}
-
-// Never permit a distributable variant to exist in test-only packaging mode.
-if (bananaLiveTestX86Only) {
-    androidComponents.beforeVariants { variant ->
-        if (variant.buildType != 'debug') {
-            variant.enable = false
-        }
     }
 }
 

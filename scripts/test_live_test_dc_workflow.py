@@ -51,8 +51,21 @@ class ManualWorkflowTest(unittest.TestCase):
         self.assertIn("providers.gradleProperty('bananaLiveTestX86_64').orNull",app_gradle)
         self.assertIn("def bananaLiveTestX86Only = bananaLiveTestX86Value == 'true'",app_gradle)
         self.assertRegex(app_gradle,r'(?s)if \(bananaLiveTestX86Only\) \{\s*abiFilters "x86_64"\s*\} else \{\s*abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"')
-        self.assertRegex(app_gradle,r'(?s)if \(bananaLiveTestX86Only\) \{\s*excludes \+= \["\*\*/armeabi-v7a/\*\*", "\*\*/arm64-v8a/\*\*", "\*\*/x86/\*\*"\]')
-        self.assertRegex(app_gradle,r"(?s)if \(bananaLiveTestX86Only\) \{\s*androidComponents.beforeVariants \{ variant ->\s*if \(variant.buildType != 'debug'\) \{\s*variant.enable = false")
+        self.assertNotIn('excludes += ["**/armeabi-v7a/**"',app_gradle)
+        self.assertNotIn("androidComponents.beforeVariants",app_gradle)
+        guard=app_gradle.split("if (bananaLiveTestX86Only) {",1)[1].split("\nrepositories {",1)[0]
+        allowed=re.findall(r"'(:TMessagesProj[^']+)'",guard)
+        self.assertEqual(set(allowed),{":TMessagesProj:verifyBananaReleaseCredentials",
+                                       ":TMessagesProj_AppStandalone:assembleAfatDebug",
+                                       ":TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest"})
+        self.assertEqual(len(allowed),3)
+        self.assertIn("gradle.startParameter.taskNames",guard)
+        self.assertIn("requested.size() != allowed.size() || requested.toSet() != allowed",guard)
+        self.assertIn("TEST_DC_X86_64_REQUIRES_EXACT_DEBUG_TASKS",guard)
+        self.assertIn('python3 scripts/live_test_dc_build_failure.py "$private_log"',live)
+        failure_body=live.split('scripts/live_test_dc_build_failure.py "$private_log"',1)[1].split("          fi",1)[0]
+        self.assertIn("exit 1",failure_body)
+        self.assertNotIn('cat "$private_log"',live)
         for other in (ROOT/".github/workflows/android.yml",ROOT/".github/workflows/release.yml",ROOT/"codemagic.yaml"):
             self.assertNotIn("bananaLiveTestX86_64",other.read_text())
 
