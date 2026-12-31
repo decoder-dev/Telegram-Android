@@ -21,13 +21,16 @@ class DedicatedDestroyTest(unittest.TestCase):
             (self.args+[b"@other"],self.exe,os.getuid()),
             ([*self.args[:2],b"other",*self.args[3:]],self.exe,os.getuid()),
             (self.args[:-1]+[b"5556"],self.exe,os.getuid()),
+            (self.args[:-2],self.exe,os.getuid()),
+            (self.args+[b"-port",b"5554"],self.exe,os.getuid()),
+            (self.args+[b"-port"],self.exe,os.getuid()),
             (self.args+[b"-ports",b"5554,5555"],self.exe,os.getuid()),
             (self.args,Path("/foreign/emulator/qemu-system-x86_64"),os.getuid()),
             (self.args,self.exe,os.getuid()+1)):
             self.assertFalse(destroy.dedicated(args,exe,self.sdk,uid))
 
     def test_pidfd_stale_and_exact_owner(self):
-        with patch.object(destroy.os,"pidfd_open",return_value=17),patch.object(destroy.os,"close") as close,patch.object(destroy.signal,"pidfd_send_signal") as kill:
+        with patch.object(destroy.os,"pidfd_open",return_value=17),patch.object(destroy.os,"close") as close,patch.object(destroy.signal,"pidfd_send_signal") as kill,patch.object(destroy,"adb_present",return_value=True):
             with patch.object(destroy,"inspect_entry",return_value=(123,999)):
                 with self.assertRaises(ValueError):destroy.terminate((123,100),self.sdk)
             kill.assert_not_called()
@@ -58,8 +61,24 @@ class DedicatedDestroyTest(unittest.TestCase):
             with self.assertRaises(ValueError):guard.root_ready("emulator-5554")
 
     def test_teardown_does_not_signal_unverified_or_accept_offline(self):
-        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"guests",side_effect=ValueError("unverified")),patch.object(destroy,"terminate") as kill,contextlib.redirect_stdout(io.StringIO()):
+        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"guests",side_effect=ValueError("unverified")),patch.object(destroy,"adb_present",return_value=True),patch.object(destroy,"terminate") as kill,contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(ValueError):destroy.destroy()
             kill.assert_not_called()
         with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"guests",return_value=[]),patch.object(destroy,"adb_present",return_value=True),patch.object(destroy.time,"monotonic",side_effect=[0,1,61]),patch.object(destroy.time,"sleep"),contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(ValueError):destroy.destroy()
+
+    def test_unrelated_inventory_refuses_before_signal_or_process_probe(self):
+        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"guests") as guests,patch.object(destroy,"adb_present",side_effect=ValueError("unrelated")),patch.object(destroy,"terminate") as kill,contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):destroy.destroy()
+            guests.assert_not_called()
+            kill.assert_not_called()
+        with patch.object(destroy.os,"pidfd_open",return_value=17),patch.object(destroy.os,"close"),patch.object(destroy,"inspect_entry",return_value=(123,100)),patch.object(destroy,"adb_present",side_effect=ValueError("unrelated")),patch.object(destroy.signal,"pidfd_send_signal") as kill:
+            with self.assertRaises(ValueError):destroy.terminate((123,100),self.sdk)
+            kill.assert_not_called()
+
+    def test_unresolved_live_executable_is_not_absent(self):
+        entry=Path("/proc/123")
+        with patch.object(destroy,"process_identity",return_value=(100,self.args)),patch.object(Path,"resolve",side_effect=FileNotFoundError),patch.object(destroy,"live_start",return_value=100):
+            with self.assertRaises(ValueError):destroy.inspect_entry(entry,self.sdk)
+        with patch.object(destroy,"process_identity",return_value=(100,self.args)),patch.object(Path,"resolve",side_effect=FileNotFoundError),patch.object(destroy,"live_start",return_value=None):
+            self.assertIsNone(destroy.inspect_entry(entry,self.sdk))

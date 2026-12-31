@@ -142,6 +142,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           avd-name: banana-live-test-disposable
+          emulator-port: 5554
           force-avd-creation: true
           disable-animations: true
           emulator-options: -no-window -gpu lavapipe -wipe-data -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072

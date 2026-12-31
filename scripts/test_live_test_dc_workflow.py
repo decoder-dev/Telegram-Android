@@ -33,7 +33,7 @@ class ManualWorkflowTest(unittest.TestCase):
                          'test "$REVIEWED_COMMIT" = "$GITHUB_SHA"','needs: [policy, rust_bundle]',
                          'uses: ./.github/workflows/android-rust-bundle.yml','--abi x86_64',
                          '-Pandroid.injected.build.abi=x86_64',':TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest',
-                         'force-avd-creation: true','-wipe-data -no-snapshot','--explicit-test-network-only',
+                         'force-avd-creation: true','emulator-port: 5554','-wipe-data -no-snapshot','--explicit-test-network-only',
                          'Destroy disposable guest without unlocking its network','rm -rf -- "$avd_home"',
                          'scripts/live_test_dc_evidence.py finalize','trap \'rm -f "$private_log"\' EXIT'):
             self.assertIn(required,content)
