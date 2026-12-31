@@ -72,9 +72,46 @@ def destroy_require(ok,category):
         raise ValueError("teardown identity or state unavailable")
 
 
+def verify_same_process(entry,start,uid):
+    current=live_start(entry)
+    if current is None:
+        raise ProcessLookupError()
+    destroy_require(current==start and entry.stat().st_uid==uid,"proc_identity_changed")
+
+
+def restricted_readlink(entry,start,uid):
+    # Only same-user, numeric procfs PID executable symlink, with a bounded
+    # noninteractive read-only privilege fallback. No raw path/log is emitted.
+    destroy_require(uid==os.getuid() and entry.parent==Path("/proc")
+                    and re.fullmatch(r"[1-9][0-9]*",entry.name) is not None,
+                    "proc_readlink_scope")
+    verify_same_process(entry,start,uid)
+    marker("same_uid_exe_readonly_probe")
+    try:
+        result=subprocess.run(["sudo","-n","--","/usr/bin/readlink","-z","--",str(entry/"exe")],
+                              capture_output=True,timeout=3)
+    except subprocess.TimeoutExpired:
+        destroy_require(False,"same_uid_exe_readlink_timeout")
+    except OSError:
+        destroy_require(False,"same_uid_exe_readlink_unavailable")
+    verify_same_process(entry,start,uid)
+    data=result.stdout
+    destroy_require(result.returncode==0 and isinstance(data,bytes) and 1<len(data)<=4097
+                    and data.endswith(b"\0") and data.count(b"\0")==1,
+                    "same_uid_exe_readlink_failed")
+    linked=Path(os.fsdecode(data[:-1]))
+    destroy_require(linked.is_absolute(),"same_uid_exe_readlink_format")
+    marker("same_uid_exe_readonly_verified")
+    return linked
+
+
 def inspect_entry(entry, sdk):
     try:
-        identity = process_identity(entry)
+        try:
+            identity=process_identity(entry)
+        except PermissionError:
+            print("LIVE_DESTROY_FAILURE=proc_stat_or_cmdline_permission",flush=True)
+            raise
         if identity is None:
             return None
         start,args=identity
@@ -86,11 +123,27 @@ def inspect_entry(entry, sdk):
             # target no longer exists (" (deleted)"). Only classify unrelated
             # processes by both argv[0] and executable basename; candidates
             # still require canonical, live SDK executable proof below.
-            linked=(entry/"exe").readlink()
+            privileged=False
+            try:
+                linked=(entry/"exe").readlink()
+            except PermissionError:
+                uid=entry.stat().st_uid
+                if uid!=os.getuid():
+                    raise
+                linked=restricted_readlink(entry,start,uid)
+                privileged=True
             linked_name=linked.name.removesuffix(" (deleted)")
             if not named and not EMULATOR.fullmatch(linked_name):
                 return None
-            executable=(entry/"exe").resolve(strict=True)
+            if privileged:
+                # Kernel-reported candidate path still must exist and resolve
+                # canonically to the pinned SDK, not a deleted executable.
+                destroy_require(not linked.name.endswith(" (deleted)"),"candidate_executable_deleted")
+                executable=linked.resolve(strict=True)
+                verify_same_process(entry,start,uid)
+                destroy_require(restricted_readlink(entry,start,uid)==linked,"proc_executable_changed")
+            else:
+                executable=(entry/"exe").resolve(strict=True)
         except PermissionError:
             if named or entry.stat().st_uid==os.getuid():
                 print("LIVE_DESTROY_FAILURE=candidate_or_same_uid_exe_permission",flush=True)

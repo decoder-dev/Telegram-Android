@@ -172,3 +172,33 @@ class DedicatedDestroyTest(unittest.TestCase):
         with patch.object(destroy,"process_identity",return_value=(100,args)),patch.object(Path,"readlink",return_value=self.exe),patch.object(Path,"resolve",return_value=self.exe),patch.object(Path,"stat",return_value=Mock(st_uid=os.getuid())),contextlib.redirect_stdout(io.StringIO()) as out:
             with self.assertRaises(ValueError):destroy.inspect_entry(entry,self.sdk)
             self.assertEqual(out.getvalue(),"LIVE_DESTROY_FAILURE=unexpected_avd\n")
+
+    def test_same_uid_readlink_fallback_is_exact_bounded_and_private(self):
+        entry=Path("/proc/123")
+        private=b"/usr/bin/private-process\0"
+        with patch.object(destroy,"live_start",return_value=100),patch.object(Path,"stat",return_value=Mock(st_uid=os.getuid())),patch.object(destroy.subprocess,"run",return_value=subprocess.CompletedProcess([],0,private,b"private-stderr")) as run,contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(destroy.restricted_readlink(entry,100,os.getuid()),Path("/usr/bin/private-process"))
+            run.assert_called_once_with(["sudo","-n","--","/usr/bin/readlink","-z","--","/proc/123/exe"],capture_output=True,timeout=3)
+            self.assertNotIn("private",out.getvalue())
+        with patch.object(destroy.subprocess,"run") as run,contextlib.redirect_stdout(io.StringIO()):
+            for path,uid in ((Path("/tmp/123"),os.getuid()),(Path("/proc/self"),os.getuid()),(entry,os.getuid()+1)):
+                with self.assertRaises(ValueError):destroy.restricted_readlink(path,100,uid)
+            run.assert_not_called()
+
+    def test_readlink_pid_reuse_and_failed_output_never_passes(self):
+        entry=Path("/proc/123")
+        with patch.object(destroy,"live_start",side_effect=[100,101]),patch.object(Path,"stat",return_value=Mock(st_uid=os.getuid())),patch.object(destroy.subprocess,"run",return_value=subprocess.CompletedProcess([],0,b"/usr/bin/unrelated\0",b"")),contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):destroy.restricted_readlink(entry,100,os.getuid())
+        for code,data in ((1,b"/usr/bin/unrelated\0"),(0,b"/usr/bin/unrelated"),(0,b"/a\0/b\0"),(0,b"relative\0")):
+            with patch.object(destroy,"live_start",return_value=100),patch.object(Path,"stat",return_value=Mock(st_uid=os.getuid())),patch.object(destroy.subprocess,"run",return_value=subprocess.CompletedProcess([],code,data,b"private")),contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(ValueError):destroy.restricted_readlink(entry,100,os.getuid())
+
+    def test_protected_unrelated_exe_is_skipped_only_after_exact_readlink(self):
+        entry=Path("/proc/123")
+        with patch.object(destroy,"process_identity",return_value=(100,[b"unknown"])),patch.object(Path,"readlink",side_effect=PermissionError),patch.object(Path,"stat",return_value=Mock(st_uid=os.getuid())),patch.object(destroy,"restricted_readlink",return_value=Path("/usr/bin/unrelated")) as probe:
+            self.assertIsNone(destroy.inspect_entry(entry,self.sdk))
+            probe.assert_called_once_with(entry,100,os.getuid())
+        # A privileged lookup disclosing a candidate never bypasses its full identity.
+        with patch.object(destroy,"process_identity",return_value=(100,[b"unknown"])),patch.object(Path,"readlink",side_effect=PermissionError),patch.object(Path,"stat",return_value=Mock(st_uid=os.getuid())),patch.object(destroy,"restricted_readlink",return_value=self.exe),patch.object(Path,"resolve",return_value=self.exe),patch.object(destroy,"verify_same_process"),contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(ValueError):destroy.inspect_entry(entry,self.sdk)
+            self.assertIn("LIVE_DESTROY_FAILURE=unexpected_avd",out.getvalue())
