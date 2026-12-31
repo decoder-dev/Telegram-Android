@@ -1,0 +1,40 @@
+"""Source contracts for the filter-specific production handoff and mandatory native evidence."""
+import unittest
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "TMessagesProj/src/main/java/org/telegram/ui/BananaFiltersActivity.java"
+QA = ROOT / "TMessagesProj_AppStandalone/src/androidTest/java/org/telegram/banana/BananaSmokeTest.java"
+
+class FilterImportHandoffContract(unittest.TestCase):
+    def test_preview_requires_old_window_detached_and_live_owner(self):
+        source = APP.read_text()
+        self.assertIn("openPreviewAfterImportCloses((AlertDialog) dialog, input.getText().toString())", source)
+        handoff = source.split("private void openPreviewAfterImportCloses(", 1)[1].split("private void previewImport(", 1)[0]
+        for guard in ("getVisibleDialog() != source", "decor.isAttachedToWindow()", "getParentActivity() != owner",
+                     "owner.isDestroyed()", "getLastFragment() != BananaFiltersActivity.this", "getVisibleDialog() != null",
+                     "!store.isCurrent()", "onViewDetachedFromWindow", "AndroidUtilities.runOnUIThread(finish)",
+                     "removeOnAttachStateChangeListener", "AndroidUtilities.runOnUIThread(handoff, 5000)",
+                     "AndroidUtilities.cancelRunOnUIThread(finish)"):
+            self.assertIn(guard, handoff)
+        self.assertEqual(handoff.count("previewImport(json);"), 1)
+        destroy = source.split("public void onFragmentDestroy()", 1)[1]
+        self.assertIn("cancelImportHandoff.run()", destroy)
+
+    def test_native_preview_keeps_semantics_and_actual_frame(self):
+        source = QA.read_text()
+        helper = source.split("private static <T> T boundedImportCall(", 1)[1].split("private static void checkImportDialogs(", 1)[0]
+        for check in ("task.get(15", "oldDecor.isAttachedToWindow()", "registerFrameCommitCallback",
+                      "frame.await(15", "takeScreenshot()", "partial.renameTo(target)",
+                      "activeImportDialog(screen, preview, decor)", "ACTION_DOWN", "ACTION_UP",
+                      "ACTION_CANCEL", "injectInputEvent"):
+            self.assertIn(check, helper)
+        self.assertNotIn("waitForIdleSync", helper)
+        self.assertNotIn("performClick", helper)
+        body = source.split("private static void checkImportDialogs(", 1)[1].split("private static void scenario(", 1)[0]
+        for check in ("assertSame(\"Previewing must never mutate existing rules\"", "assertFalse(\"Import preview cannot enable filtering\"",
+                      "assertEquals(apply ? 2 : 1", "captureImportPreview(instrumentation, screen, preview, name + \"-filter-import-preview\")",
+                      "R.string.BananaFiltersSourceError", "assertFalse(\"Applying a rule list cannot silently enable filtering\""):
+            self.assertIn(check, body)
+
+if __name__ == "__main__":
+    unittest.main()

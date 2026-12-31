@@ -1392,6 +1392,162 @@ public class BananaSmokeTest {
         return false;
     }
 
+    private static <T> T boundedImportCall(String step, java.util.concurrent.Callable<T> operation, boolean main) {
+        java.util.concurrent.FutureTask<T> task = new java.util.concurrent.FutureTask<>(operation);
+        if (main) assertTrue(new android.os.Handler(android.os.Looper.getMainLooper()).post(task));
+        else {
+            Thread worker = new Thread(task, "qa-filter-import"); worker.setDaemon(true); worker.start();
+        }
+        try { return task.get(15, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (java.util.concurrent.TimeoutException e) {
+            task.cancel(!main);
+            throw new AssertionError("Filter import timed out: " + step, e);
+        } catch (InterruptedException e) {
+            task.cancel(!main); Thread.currentThread().interrupt();
+            throw new AssertionError("Filter import interrupted: " + step, e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new AssertionError("Filter import failed: " + step, e.getCause());
+        }
+    }
+
+    private static boolean activeImportDialog(BananaFiltersActivity screen, AlertDialog dialog, View decor) {
+        LaunchActivity activity = LaunchActivity.instance;
+        assertTrue("Import activity/fragment must remain active", activity != null && !activity.isFinishing() &&
+                !activity.isDestroyed() && screen.getParentActivity() == activity &&
+                activity.getActionBarLayout() != null && activity.getActionBarLayout().getLastFragment() == screen);
+        assertTrue("Original import dialog must remain attached", screen.getVisibleDialog() == dialog &&
+                dialog.isShowing() && decor.isAttachedToWindow());
+        return decor.hasWindowFocus() && decor.isLaidOut() && !decor.isLayoutRequested();
+    }
+
+    private static AlertDialog awaitImportPreview(BananaFiltersActivity screen, AlertDialog input, View oldDecor) {
+        long deadline = SystemClock.uptimeMillis() + 15000;
+        while (SystemClock.uptimeMillis() < deadline) {
+            AlertDialog preview = boundedImportCall("preview window handoff", () -> {
+                LaunchActivity activity = LaunchActivity.instance;
+                assertTrue("Import fragment must remain active during handoff", activity != null && !activity.isDestroyed() &&
+                        !activity.isFinishing() && screen.getParentActivity() == activity &&
+                        activity.getActionBarLayout().getLastFragment() == screen);
+                if (!(screen.getVisibleDialog() instanceof AlertDialog) || screen.getVisibleDialog() == input) return null;
+                AlertDialog next = (AlertDialog) screen.getVisibleDialog();
+                assertFalse("Previous import window must detach before opening preview", oldDecor.isAttachedToWindow());
+                if (next.getWindow() == null) return null;
+                return activeImportDialog(screen, next, next.getWindow().getDecorView()) ? next : null;
+            }, true);
+            if (preview != null) return preview;
+            SystemClock.sleep(50);
+        }
+        throw new AssertionError("Import preview did not become visible after previous window detached");
+    }
+
+    /** Captures the real focused preview frame; no global looper-idle dependency. */
+    private static void captureImportPreview(Instrumentation instrumentation, BananaFiltersActivity screen,
+                                             AlertDialog preview, String name) throws Exception {
+        scenario(instrumentation, name);
+        View decor = boundedImportCall("preview active before frame", () -> {
+            View view = preview.getWindow().getDecorView();
+            assertTrue(activeImportDialog(screen, preview, view));
+            return view;
+        }, true);
+        java.util.concurrent.CountDownLatch frame = new java.util.concurrent.CountDownLatch(1);
+        Runnable committed = frame::countDown;
+        android.view.ViewTreeObserver observer = boundedImportCall("preview frame request", () -> {
+            assertTrue(activeImportDialog(screen, preview, decor));
+            assertTrue("Native QA preview must use actual hardware rendering", decor.isHardwareAccelerated());
+            android.view.ViewTreeObserver current = decor.getViewTreeObserver();
+            current.registerFrameCommitCallback(committed);
+            decor.invalidate();
+            return current;
+        }, true);
+        try {
+            assertTrue("Actual import preview frame did not commit",
+                    frame.await(15, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            boundedImportCall("preview frame callback cleanup", () -> {
+                if (observer.isAlive()) observer.unregisterFrameCommitCallback(committed);
+                return null;
+            }, true);
+        }
+        scenario(instrumentation, name + "-frame-committed");
+        assertTrue(boundedImportCall("preview active before screenshot", () -> activeImportDialog(screen, preview, decor), true));
+        if (!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots", "true"))) {
+            File directory = instrumentation.getTargetContext().getExternalFilesDir("banana-smoke");
+            assertNotNull(directory); assertTrue(directory.isDirectory() || directory.mkdirs());
+            File target = new File(directory, name + ".png"), partial = new File(directory, name + ".png.partial");
+            AtomicBoolean abandoned = new AtomicBoolean();
+            try {
+                boundedImportCall("actual preview screenshot", () -> {
+                    Bitmap bitmap = instrumentation.getUiAutomation().takeScreenshot();
+                    assertNotNull(bitmap);
+                    try {
+                        if (abandoned.get() || Thread.currentThread().isInterrupted()) throw new AssertionError("Screenshot cancelled");
+                        try (FileOutputStream output = new FileOutputStream(partial)) {
+                            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output));
+                        }
+                    } finally {
+                        bitmap.recycle();
+                        if (abandoned.get()) partial.delete();
+                    }
+                    return null;
+                }, false);
+                assertTrue("Publish only completed native screenshot", partial.renameTo(target));
+            } catch (RuntimeException | AssertionError e) {
+                abandoned.set(true); partial.delete(); throw e;
+            }
+        }
+        assertTrue(boundedImportCall("preview active after screenshot", () -> activeImportDialog(screen, preview, decor), true));
+        scenario(instrumentation, name + "-screenshot-complete");
+    }
+
+    private static void tapImportDialogButton(Instrumentation instrumentation, BananaFiltersActivity screen,
+                                               AlertDialog dialog, int button, String step) {
+        final long deadline = SystemClock.uptimeMillis() + 15000;
+        int[] xy = null;
+        while (SystemClock.uptimeMillis() < deadline && xy == null) {
+            xy = boundedImportCall(step + " button readiness", () -> {
+                View decor = dialog.getWindow().getDecorView();
+                if (!activeImportDialog(screen, dialog, decor)) return null;
+                View target = dialog.getButton(button);
+                Rect visible = new Rect();
+                if (target == null || !target.isShown() || !target.isEnabled() || !target.getGlobalVisibleRect(visible) ||
+                        visible.height() < target.getHeight() || visible.width() < target.getWidth()) return null;
+                int[] point = new int[2];
+                target.getLocationOnScreen(point); point[0] += target.getWidth() / 2; point[1] += target.getHeight() / 2;
+                return point;
+            }, true);
+            if (xy == null) SystemClock.sleep(50);
+        }
+        assertNotNull("Actual import button must be reachable", xy);
+        final int[] point = xy;
+        scenario(instrumentation, step + "-tap-begin");
+        AtomicBoolean cancelled = new AtomicBoolean();
+        try { boundedImportCall(step + " physical tap", () -> {
+            long now = SystemClock.uptimeMillis();
+            MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, point[0], point[1], 0);
+            MotionEvent up = MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, point[0], point[1], 0);
+            down.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            up.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            boolean downDelivered = false, upDelivered = false;
+            try {
+                if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new AssertionError("Tap cancelled");
+                downDelivered = instrumentation.getUiAutomation().injectInputEvent(down, true);
+                assertTrue(downDelivered);
+                if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new AssertionError("Tap cancelled");
+                upDelivered = instrumentation.getUiAutomation().injectInputEvent(up, true);
+                assertTrue(upDelivered);
+            } finally {
+                if (downDelivered && !upDelivered) {
+                    MotionEvent cancel = MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, point[0], point[1], 0);
+                    cancel.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                    try { instrumentation.getUiAutomation().injectInputEvent(cancel, false); } finally { cancel.recycle(); }
+                }
+                down.recycle(); up.recycle();
+            }
+            return null;
+        }, false); } catch (RuntimeException | AssertionError failure) { cancelled.set(true); throw failure; }
+        scenario(instrumentation, step + "-tap-complete");
+    }
+
     private static void checkImportDialogs(Instrumentation instrumentation, BananaFiltersActivity screen, FilterStore store, String name) throws Exception {
         tapRow(instrumentation, screen, 1);
         await(instrumentation, () -> !store.enabled(), "Disable filters before testing import");
@@ -1400,14 +1556,29 @@ public class BananaSmokeTest {
         for (boolean apply : new boolean[]{false, true}) {
             tapRow(instrumentation, screen, 4);
             AlertDialog input = waitDialog(instrumentation, screen, null);
-            enterDialog(instrumentation, input, json);
-            tapDialogButton(instrumentation, input, DialogInterface.BUTTON_POSITIVE);
-            AlertDialog preview = waitDialog(instrumentation, screen, input);
+            View inputDecor = boundedImportCall("input window", () -> input.getWindow().getDecorView(), true);
+            boundedImportCall("enter actual import text", () -> {
+                android.widget.EditText field = findInput(inputDecor);
+                assertNotNull("The import dialog must have a real text field", field);
+                field.setText(json); return null;
+            }, true);
+            tapImportDialogButton(instrumentation, screen, input, DialogInterface.BUTTON_POSITIVE, name + "-filter-preview-open");
+            AlertDialog preview = awaitImportPreview(screen, input, inputDecor);
             assertSame("Previewing must never mutate existing rules", before, store.rules());
             assertFalse("Import preview cannot enable filtering", store.enabled());
-            if (!apply) capture(instrumentation, name + "-filter-import-preview");
-            tapDialogButton(instrumentation, preview, apply ? DialogInterface.BUTTON_POSITIVE : DialogInterface.BUTTON_NEGATIVE);
-            await(instrumentation, () -> screen.getVisibleDialog() == null, "The import decision must close its dialog");
+            if (!apply) captureImportPreview(instrumentation, screen, preview, name + "-filter-import-preview");
+            View previewDecor = boundedImportCall("preview decor", () -> preview.getWindow().getDecorView(), true);
+            tapImportDialogButton(instrumentation, screen, preview, apply ? DialogInterface.BUTTON_POSITIVE : DialogInterface.BUTTON_NEGATIVE,
+                    name + (apply ? "-filter-preview-apply" : "-filter-preview-cancel"));
+            long dismissDeadline = SystemClock.uptimeMillis() + 15000;
+            boolean closed = false;
+            while (SystemClock.uptimeMillis() < dismissDeadline && !closed) {
+                closed = boundedImportCall("import decision window closes", () ->
+                        screen.getVisibleDialog() == null && !preview.isShowing() &&
+                                !previewDecor.isAttachedToWindow() && screen.listView.hasWindowFocus(), true);
+                if (!closed) SystemClock.sleep(50);
+            }
+            assertTrue("The import decision must close its dialog and restore focus", closed);
             assertEquals(apply ? 2 : 1, store.rules().rules.size());
         }
         assertFalse("Applying a rule list cannot silently enable filtering", store.enabled());

@@ -1,5 +1,6 @@
 package org.telegram.ui;
 
+import android.app.Activity;
 import android.content.Context;
 import android.text.InputFilter;
 import android.text.SpannableString;
@@ -33,6 +34,7 @@ public final class BananaFiltersActivity extends BananaSettingsFragment {
     private boolean sourceStarted, loading, destroyed;
     private int requestGeneration;
     private RemoteFilterSource.Task sourceTask;
+    private Runnable cancelImportHandoff;
     private String sourceHost = "";
     private final ArrayList<FilterRules.Rule> displayed = new ArrayList<>();
     private final Runnable changed = () -> { if (listView != null) listView.adapter.update(true); };
@@ -145,8 +147,48 @@ public final class BananaFiltersActivity extends BananaSettingsFragment {
         showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider()).setTitle(text(R.string.BananaFiltersImport))
                 .setView(input).setNegativeButton(text(R.string.Cancel), null)
                 .setPositiveButton(text(R.string.BananaFiltersPreview), (dialog, which) -> {
-                    previewImport(input.getText().toString());
+                    openPreviewAfterImportCloses((AlertDialog) dialog, input.getText().toString());
                 }).create());
+    }
+    /** AlertDialog calls its positive listener before starting its async window exit.
+     * Do not stack a preview on the still-attached input window (and its IME). */
+    private void openPreviewAfterImportCloses(AlertDialog source, String json) {
+        final Activity owner = getParentActivity();
+        if (destroyed || owner == null || owner.isFinishing() || owner.isDestroyed() ||
+                getVisibleDialog() != source || source.getWindow() == null) return;
+        final View decor = source.getWindow().getDecorView();
+        if (!decor.isAttachedToWindow()) return;
+        if (cancelImportHandoff != null) cancelImportHandoff.run();
+        final class Handoff implements View.OnAttachStateChangeListener, Runnable {
+            private boolean cancelled;
+            private final Runnable finish = () -> {
+                if (cancelled || cancelImportHandoff != this) return;
+                run();
+                if (destroyed || owner.isFinishing() || owner.isDestroyed() ||
+                        getParentActivity() != owner || getParentLayout() == null ||
+                        getParentLayout().getLastFragment() != BananaFiltersActivity.this ||
+                        getVisibleDialog() != null || decor.isAttachedToWindow() ||
+                        !store.isCurrent()) return;
+                previewImport(json);
+            };
+            @Override public void onViewAttachedToWindow(View view) { }
+            @Override public void onViewDetachedFromWindow(View view) {
+                // Run after the old window's detach/dismiss dispatch completes.
+                AndroidUtilities.runOnUIThread(finish);
+            }
+            @Override public void run() {
+                cancelled = true;
+                decor.removeOnAttachStateChangeListener(this);
+                AndroidUtilities.cancelRunOnUIThread(finish);
+                AndroidUtilities.cancelRunOnUIThread(this);
+                if (cancelImportHandoff == this) cancelImportHandoff = null;
+            }
+        }
+        Handoff handoff = new Handoff();
+        cancelImportHandoff = handoff;
+        decor.addOnAttachStateChangeListener(handoff);
+        // If the old window never detaches, no stale preview may be opened.
+        AndroidUtilities.runOnUIThread(handoff, 5000);
     }
     private void previewImport(String json) {
         // Also reached from an asynchronous download, which can finish after the activity went away.
@@ -218,6 +260,7 @@ public final class BananaFiltersActivity extends BananaSettingsFragment {
     @Override protected boolean onLongClick(UItem item, View view, int position, float x, float y) { return false; }
     @Override public void onFragmentDestroy() {
         destroyed = true; requestGeneration++;
+        if (cancelImportHandoff != null) cancelImportHandoff.run();
         if (sourceTask != null) sourceTask.cancel();
         MessageFilters.removeListener(currentAccount, changed); super.onFragmentDestroy();
     }
