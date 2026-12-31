@@ -49,7 +49,32 @@ class DialogSignatureWaitContract(unittest.TestCase):
         self.assertIn("target.getHeight()>=AndroidUtilities.dp(48)",source)
         self.assertIn("target.getWidth()>=AndroidUtilities.dp(48)",source)
         self.assertIn("assertEquals(1,info.getLineCount())",source)
-        self.assertIn('shot(i,PALETTES[n])',source)
+        self.assertIn('shot(i,PALETTES[n],ink,publish)',source)
         self.assertIn('PALETTES={"Classic White","Banana Cream","Banana Graphite","Classic Black"}',source)
+
+    def test_preview_parent_executes_real_draw_contract_and_asserts_actual_pixels(self):
+        source=SOURCE.read_text()
+        preview=(ROOT/"TMessagesProj/src/main/java/org/telegram/ui/Components/MessagePreviewView.java").read_text()
+        pane=source.split("class PreviewPane extends LinearLayout",1)[1].split("private static TLGen_User syntheticUser",1)[0]
+        for token in ("super.drawChild", "cell.drawCheckBox(canvas)", "cell.drawContent(canvas,true)",
+                      "cell.layoutTextXY(true)", "cell.drawMessageText(canvas)", "cell.drawCaptionLayout",
+                      "cell.drawReactionsLayout", "cell.drawCommentLayout", "cell.drawOverlays(canvas)",
+                      "recordDrawingStatePreview()"):
+            self.assertIn(token,pane)
+            self.assertIn(token.replace("canvas,true","canvas, true"),preview)
+        self.assertIn("new PreviewPane(activity)",source)
+        for token in ("getUsers().putIfAbsent(PEER,author)", "getUsers().putIfAbsent(BOT,bot)",
+                      "getUsers().remove(PEER,author)", "getUsers().remove(BOT,bot)",
+                      "bar.set(PEER,BOT,null,0)", "raw.replyMessage=referenced.messageOwner",
+                      "assertEquals(AUTHOR,replyAuthor.getText().toString())",
+                      "assertEquals(REPLY,reply.getMessageObject().messageText.toString())",
+                      "MediaActionDrawable.ICON_FILE", "for(Ink region:ink)region.assertOn(bitmap)",
+                      'new Ink("PDF filename"', 'new Ink("PDF metadata"', 'new Ink("PDF transfer control"',
+                      'new Ink("Outgoing reply body"', "getLocationOnScreen(screen)", "bitmap.getPixel(x,y)",
+                      "pixels>=10&&rect.width()*rect.height()-pixels>=10", "rejectFlatInkRegion();",
+                      "flat.eraseColor(color)", "Uniform region must not prove rendered text"):
+            self.assertIn(token,source)
+        self.assertNotIn("setCurrentUser(",source)
+        self.assertLess(source.index("for(Ink region:ink)region.assertOn(bitmap)"),source.index("bitmap.compress"))
 
 if __name__=="__main__":unittest.main()

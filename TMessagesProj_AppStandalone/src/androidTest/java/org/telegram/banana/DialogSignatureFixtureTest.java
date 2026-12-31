@@ -4,6 +4,9 @@ import android.app.Dialog;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -24,10 +27,16 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tlgen.TLGen_Peer_peerUser;
+import org.telegram.tlgen.TLGen_User;
+import org.telegram.tlgen.TLGen_User_user;
+import org.telegram.ui.Components.AnimatedTextView;
+import org.telegram.ui.Components.RadialProgress2;
+import org.telegram.ui.Components.MediaActionDrawable;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Business.BusinessBotButton;
 import org.telegram.ui.Cells.ChatMessageCell;
@@ -51,7 +60,8 @@ import static org.junit.Assert.*;
 
 /** Production cells and accessory in an attached, local-only fixture; not an authenticated chat. */
 public class DialogSignatureFixtureTest {
-    private static final long PEER=40000000042L;
+    private static final long PEER=40000000042L, BOT=40000000043L;
+    private static final String AUTHOR="Alex", BOT_NAME="Studio Bot", REPLY="Local reply to the document";
     private static final String FILE="Quarterly-архив-مستند-very-long-filename-with-signature-and-build-metadata.pdf";
     private static final String[] PALETTES={"Classic White","Banana Cream","Banana Graphite","Classic Black"};
 
@@ -156,18 +166,21 @@ public class DialogSignatureFixtureTest {
         if(!decor.isAttachedToWindow()||!decor.hasWindowFocus()||!decor.isLaidOut()||
                 !laidOut(doc)||!laidOut(reply)||!laidOut(bar))return null;
         if(doc.getMessageObject()==null||reply.getMessageObject()==null||
-                doc.getMessageObject().getId()!=-101||reply.getMessageObject().getId()!=-102||
+                doc.getMessageObject().getId()!=101||reply.getMessageObject().getId()!=102||
                 doc.getParentWidth()!=doc.getWidth()||reply.getParentWidth()!=reply.getWidth())return null;
         Layout title=(Layout)field(doc,"docTitleLayout"),info=(Layout)field(doc,"infoLayout");
-        Layout quote=reply.replyTextLayout;
-        if(title==null||info==null||quote==null||title.getLineCount()==0||info.getLineCount()==0||
+        Layout quote=reply.replyTextLayout,quoteAuthor=(Layout)field(reply,"replyNameLayout");
+        if(title==null||info==null||quote==null||quoteAuthor==null||!AUTHOR.contentEquals(quoteAuthor.getText())||title.getLineCount()==0||info.getLineCount()==0||
                 quote.getLineCount()==0||doc.getBackgroundDrawableRight()<=doc.getBackgroundDrawableLeft())return null;
         View action=(View)field(bar,"pauseButton"),menu=(View)field(bar,"menuView"),text=(View)field(bar,"textLayout");
         if(!laidOut(action)||!laidOut(menu)||!laidOut(text))return null;
+        AnimatedTextView botTitle=(AnimatedTextView)field(bar,"titleView"),botStatus=(AnimatedTextView)field(bar,"subtitleView");
+        if(!laidOut(botTitle)||!laidOut(botStatus)||botTitle.isAnimating()||botStatus.isAnimating()||
+                !BOT_NAME.contentEquals(botTitle.getText()))return null;
         StringBuilder stamp=new StringBuilder();
         for(View view:new View[]{decor,doc,reply,bar,action,menu,text})geometry(stamp,view);
         stamp.append(doc.getBackgroundDrawableLeft()).append(':').append(doc.getBackgroundDrawableRight()).append(';');
-        for(Layout layout:new Layout[]{title,info,quote}) {
+        for(Layout layout:new Layout[]{title,info,quote,quoteAuthor}) {
             stamp.append(layout.getWidth()).append(':').append(layout.getHeight()).append(':')
                     .append(layout.getLineCount()).append(':').append(layout.getText()).append(';');
         }
@@ -238,7 +251,7 @@ public class DialogSignatureFixtureTest {
         throw new AssertionError("Fixture document/reply/business geometry did not settle across actual frames: "+description);
     }
 
-    private static void shot(Instrumentation i,String palette) {
+    private static void shot(Instrumentation i,String palette,Ink[] ink,boolean publish) {
         File dir=i.getTargetContext().getExternalFilesDir("banana-smoke");
         assertNotNull(dir);assertTrue(dir.isDirectory()||dir.mkdirs());
         File finalFile=new File(dir,"signature-"+palette+".png");
@@ -249,6 +262,8 @@ public class DialogSignatureFixtureTest {
                 Bitmap bitmap=i.getUiAutomation().takeScreenshot();assertNotNull(bitmap);
                 try {
                     if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
+                    for(Ink region:ink)region.assertOn(bitmap);
+                    if(!publish)return null;
                     try(FileOutputStream out=new FileOutputStream(temporary)) {
                         assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,out));
                     }
@@ -258,7 +273,7 @@ public class DialogSignatureFixtureTest {
                     bitmap.recycle();if(abandoned.get())temporary.delete();
                 }
             });
-            assertTrue("Publish only the completed actual screenshot",temporary.renameTo(finalFile));
+            if(publish)assertTrue("Publish only the completed actual screenshot",temporary.renameTo(finalFile));
         } catch(RuntimeException|AssertionError e) {
             abandoned.set(true);temporary.delete();throw e;
         }
@@ -270,7 +285,7 @@ public class DialogSignatureFixtureTest {
         } catch(ReflectiveOperationException e) {throw new AssertionError(e);}
     }
 
-    private static MessageObject message(int id,String text,boolean outgoing,File file) {
+    private static MessageObject message(int id,String text,boolean outgoing,File file,MessageObject referenced) {
         TLRPC.TL_message raw=new TLRPC.TL_message();
         raw.id=id;raw.date=1700000000;raw.message=text;raw.out=outgoing;
         raw.peer_id=new TLGen_Peer_peerUser();raw.peer_id.user_id=PEER;
@@ -286,9 +301,111 @@ public class DialogSignatureFixtureTest {
             raw.flags|=TLRPC.MESSAGE_FLAG_HAS_MEDIA;
             raw.attachPath=file.getAbsolutePath();
         }
+        if(referenced!=null) {
+            TLRPC.TL_messageReplyHeader header=new TLRPC.TL_messageReplyHeader();
+            header.reply_to_msg_id=referenced.getId();header.flags|=16;raw.reply_to=header;
+            raw.flags|=TLRPC.MESSAGE_FLAG_REPLY;raw.replyMessage=referenced.messageOwner;
+        }
         MessageObject result=new MessageObject(0,raw,true,false);
+        if(referenced!=null)result.replyMessageObject=referenced;
         if(file!=null) {result.attachPathExists=true;result.mediaExists=true;}
         return result;
+    }
+
+    /** The real MessagePreviewView.drawChild contract for ungrouped cells.
+     * ChatMessageCell.drawInternal explicitly skips content when preview=true.
+     * The parent must draw it with the true preview mode, not a fake overlay. */
+    private static final class PreviewPane extends LinearLayout {
+        PreviewPane(LaunchActivity host) {super(host);}
+        @Override protected boolean drawChild(Canvas canvas,View child,long drawingTime) {
+            boolean result=super.drawChild(canvas,child,drawingTime);
+            if(child instanceof ChatMessageCell) {
+                ChatMessageCell cell=(ChatMessageCell)child;
+                cell.drawCheckBox(canvas);
+                canvas.save();
+                canvas.translate(cell.getX(),cell.getY());
+                canvas.scale(cell.getScaleX(),cell.getScaleY(),cell.getPivotX(),cell.getPivotY());
+                cell.drawContent(canvas,true);
+                cell.layoutTextXY(true);
+                cell.drawMessageText(canvas);
+                cell.drawCaptionLayout(canvas,false,cell.getAlpha());
+                cell.drawReactionsLayout(canvas,cell.getAlpha(),null);
+                cell.drawCommentLayout(canvas,cell.getAlpha());
+                cell.drawOverlays(canvas);
+                cell.getTransitionParams().recordDrawingStatePreview();
+                canvas.restore();
+            }
+            return result;
+        }
+    }
+
+    private static TLGen_User syntheticUser(long id,String name,boolean bot) {
+        TLGen_User user=new TLGen_User_user();
+        user.id=id;user.first_name=name;user.bot=bot;
+        return user;
+    }
+
+    /** Pixel proof on actual composed screen, not merely a populated layout.
+     * Match the native foreground ink in bounded regions inside each bubble. */
+    private static final class Ink {
+        final String label; final Rect rect; final int color;
+        Ink(String label,View view,int x,int y,int width,int height,int color) {
+            this.label=label;this.color=color;
+            int[] screen=new int[2];view.getLocationOnScreen(screen);
+            rect=new Rect(screen[0]+Math.max(0,x),screen[1]+Math.max(0,y),
+                    screen[0]+Math.min(view.getWidth(),x+width),screen[1]+Math.min(view.getHeight(),y+height));
+            assertTrue(label+" must be visible in the actual cell",rect.width()>0&&rect.height()>0);
+        }
+        void assertOn(Bitmap bitmap) {assertInk(bitmap,rect,color,label);}
+        static void assertInk(Bitmap bitmap,Rect rect,int color,String label) {
+            Rect bounds=new Rect(0,0,bitmap.getWidth(),bitmap.getHeight());
+            assertTrue(label+" region must lie on screen",bounds.contains(rect));
+            int pixels=0;
+            for(int y=rect.top;y<rect.bottom;y++) for(int x=rect.left;x<rect.right;x++) {
+                int value=bitmap.getPixel(x,y);
+                if(Math.abs(Color.red(value)-Color.red(color))<=24&&Math.abs(Color.green(value)-Color.green(color))<=24&&
+                        Math.abs(Color.blue(value)-Color.blue(color))<=24) pixels++;
+            }
+            assertTrue(label+" actual native foreground ink missing or uniform color, pixels="+pixels,
+                    pixels>=10&&rect.width()*rect.height()-pixels>=10);
+        }
+    }
+
+    /** A flat bubble like the old screenshots must fail even when it matches
+     * the target ink color. This tiny negative bitmap is never exported. */
+    private static void rejectFlatInkRegion() {
+        Bitmap flat=Bitmap.createBitmap(16,16,Bitmap.Config.ARGB_8888);
+        try {
+            Rect rect=new Rect(0,0,16,16);
+            for(int color:new int[]{Color.BLACK,Color.WHITE}) {
+                flat.eraseColor(color);
+                boolean rejected=false;
+                try {Ink.assertInk(flat,rect,Color.BLACK,"negative flat-region fixture");}
+                catch(AssertionError expected){rejected=true;}
+                assertTrue("Uniform region must not prove rendered text",rejected);
+            }
+        } finally {flat.recycle();}
+    }
+
+    private static Ink[] visibleInk(ChatMessageCell doc,ChatMessageCell reply,BusinessBotButton bar) {
+        Layout title=(Layout)field(doc,"docTitleLayout"),info=(Layout)field(doc,"infoLayout");
+        int bx=(int)field(doc,"buttonX"),by=(int)field(doc,"buttonY");
+        int tx=bx+AndroidUtilities.dp(53);
+        int ty=by+AndroidUtilities.dp(4),iy=by+AndroidUtilities.dp(27);
+        if(title.getLineCount()>1)iy+=(title.getLineCount()-1)*AndroidUtilities.dp(16)+AndroidUtilities.dp(2);
+        int offset=(int)field(doc,"docTitleOffsetX");
+        assertFalse("Fixture PDF must use the actual generic document control", (boolean)field(doc,"drawPhotoImage"));
+        assertEquals("Local completed document must have file control",MediaActionDrawable.ICON_FILE,((RadialProgress2)field(doc,"radialProgress")).getIcon());
+        Layout quoteAuthor=(Layout)field(reply,"replyNameLayout");
+        AnimatedTextView botTitle=(AnimatedTextView)field(bar,"titleView");
+        return new Ink[]{
+                new Ink("PDF filename",doc,tx+offset,ty,title.getWidth(),title.getHeight(),Theme.getColor(Theme.key_chat_inFileNameText)),
+                new Ink("PDF metadata",doc,tx,iy,info.getWidth(),info.getHeight(),Theme.getColor(Theme.key_chat_inFileInfoText)),
+                new Ink("PDF transfer control",doc,bx,by,AndroidUtilities.dp(44),AndroidUtilities.dp(44),Theme.getColor(Theme.key_chat_inLoader)),
+                new Ink("Outgoing reply body",reply,reply.textX,reply.textY,reply.getWidth()-reply.textX,reply.getMessageObject().textHeight(),Theme.getColor(Theme.key_chat_messageTextOut)),
+                new Ink("Reply author",reply,reply.replyStartX+AndroidUtilities.dp(3),reply.replyStartY+AndroidUtilities.dp(3),quoteAuthor.getWidth(),quoteAuthor.getHeight(),quoteAuthor.getPaint().getColor()),
+                new Ink("Business bot title",botTitle,0,0,botTitle.getWidth(),botTitle.getHeight(),botTitle.getPaint().getColor())
+        };
     }
 
     private static ChatMessageCell cell(LaunchActivity host,LinearLayout parent,MessageObject message,boolean near,int paneWidth) {
@@ -330,6 +447,7 @@ public class DialogSignatureFixtureTest {
 
     @Test public void productionDocumentReplyAndBusinessTargetsRenderInEveryPalette() throws Exception {
         Instrumentation i=InstrumentationRegistry.getInstrumentation();
+        rejectFlatInkRegion();
         onMain("initialize application",ApplicationLoader::postInitApplication);
         assertFalse(UserConfig.getInstance(0).isClientActivated());
         final LaunchActivity activity=awaitHost(i);
@@ -338,7 +456,12 @@ public class DialogSignatureFixtureTest {
         final boolean previousRtl=LocaleController.isRTL;
         File file=File.createTempFile("qa-local-document-",".pdf",i.getTargetContext().getCacheDir());
         try(FileOutputStream stream=new FileOutputStream(file)) {stream.write(new byte[4096]);}
+        TLGen_User author=syntheticUser(PEER,AUTHOR,false), bot=syntheticUser(BOT,BOT_NAME,true);
         try {
+            onMain("seed synthetic local in-memory peers only",()->{
+                assertNull(MessagesController.getInstance(0).getUsers().putIfAbsent(PEER,author));
+                assertNull(MessagesController.getInstance(0).getUsers().putIfAbsent(BOT,bot));
+            });
             for(int variant=0;variant<PALETTES.length;variant++) {
                 final int n=variant;
                 AtomicReference<Dialog> dialog=new AtomicReference<>();
@@ -353,13 +476,14 @@ public class DialogSignatureFixtureTest {
                         SharedConfig.fontSize=n>=2?24:16;
                         LocaleController.isRTL=n==3;
                         Theme.createChatResources(activity,false);
-                        LinearLayout container=new LinearLayout(activity);pane.set(container);
+                        LinearLayout container=new PreviewPane(activity);pane.set(container);
                         container.setOrientation(LinearLayout.VERTICAL);
                         container.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
                         container.setLayoutDirection(n==3?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
                         Bundle args=new Bundle();args.putLong("user_id",PEER);
                         ChatActivity chat=new ChatActivity(args);chat.setCurrentAccount(0);
                         BusinessBotButton bar=new BusinessBotButton(activity,chat,null);
+                        bar.set(PEER,BOT,null,0);
                         container.addView(bar,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,AndroidUtilities.dp(56)));
                         business.set(bar);
                         Dialog d=new Dialog(activity);dialog.set(d);
@@ -371,21 +495,17 @@ public class DialogSignatureFixtureTest {
                     phase(i,PALETTES[n]+" measured pane "+paneWidth+"px");
                     onMain(PALETTES[n]+" bind production preview cells",()->{
                         LinearLayout container=pane.get();
-                        MessageObject doc=message(-101,"",false,file);
+                        MessageObject doc=message(101,"",false,file,null);
                         docCell.set(cell(activity,container,doc,true,paneWidth));
-                        MessageObject reply=message(-102,"Local reply to the document",true,null);
-                        reply.replyMessageObject=doc;
-                        TLRPC.TL_messageReplyHeader header=new TLRPC.TL_messageReplyHeader();
-                        header.reply_to_msg_id=-101;reply.messageOwner.reply_to=header;
-                        reply.messageOwner.flags|=TLRPC.MESSAGE_FLAG_REPLY;
+                        MessageObject reply=message(102,REPLY,true,null,doc);
                         replyCell.set(cell(activity,container,reply,false,paneWidth));
                     });
                     String stable=awaitStableFixture(dialog.get(),docCell.get(),replyCell.get(),business.get(),PALETTES[n]);
                     phase(i,PALETTES[n]+" real frames settled");
-                    if(!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true"))) {
-                        shot(i,PALETTES[n]);
-                        phase(i,PALETTES[n]+" screenshot complete");
-                    }
+                    boolean publish=!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true"));
+                    Ink[] ink=mainCall(()->visibleInk(docCell.get(),replyCell.get(),business.get()),MAIN_TIMEOUT_MS,"actual viewport ink regions");
+                    shot(i,PALETTES[n],ink,publish);
+                    phase(i,PALETTES[n]+(publish?" screenshot complete":" actual pixels verified"));
                     onMain(PALETTES[n]+" verify actual cells",()->{
                         ChatMessageCell doc=docCell.get(),reply=replyCell.get();
                         assertEquals("Actual fixture must retain visible rendered geometry",stable,fixtureSnapshot(dialog.get(),doc,reply,business.get()));
@@ -403,8 +523,16 @@ public class DialogSignatureFixtureTest {
                         assertTrue(doc.getBackgroundDrawableRight()>doc.getBackgroundDrawableLeft());
                         assertTrue("Document bubble must fit measured viewport",doc.getBackgroundDrawableLeft()>=0 && doc.getBackgroundDrawableRight()<=doc.getWidth());
                         assertNotNull("Real reply preview must be bound",reply.replyTextLayout);
+                        Layout replyAuthor=(Layout)field(reply,"replyNameLayout");
+                        assertNotNull(replyAuthor);
+                        assertEquals(AUTHOR,replyAuthor.getText().toString());
+                        assertEquals(REPLY,reply.getMessageObject().messageText.toString());
+                        assertTrue(reply.getMessageObject().hasValidReplyMessageObjectData());
+                        assertFalse(reply.getMessageObject().textLayoutBlocks.isEmpty());
                         accessibleDocument(doc);
                         BusinessBotButton bar=business.get();
+                        assertEquals(BOT_NAME,((AnimatedTextView)field(bar,"titleView")).getText().toString());
+                        assertEquals(LocaleController.getString(org.telegram.messenger.R.string.BizBotStatusManages),((AnimatedTextView)field(bar,"subtitleView")).getText().toString());
                         View action=(View)field(bar,"pauseButton"),menu=(View)field(bar,"menuView"),text=(View)field(bar,"textLayout");
                         for(View target:new View[]{action,menu}) {
                             assertTrue(target.getWidth()>=AndroidUtilities.dp(48));
@@ -421,6 +549,8 @@ public class DialogSignatureFixtureTest {
         } finally {
             try {
                 onMain("restore fixture state and finish activity",()->{
+                    MessagesController.getInstance(0).getUsers().remove(PEER,author);
+                    MessagesController.getInstance(0).getUsers().remove(BOT,bot);
                     LocaleController.isRTL=previousRtl;SharedConfig.fontSize=previousSize;
                     SharedConfig.setMessageStyle(previousStyle);
                     if(original!=null)Theme.applyTheme(original);
