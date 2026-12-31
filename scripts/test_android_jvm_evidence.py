@@ -19,7 +19,7 @@ class AndroidJvmEvidenceTest(unittest.TestCase):
         ET.ElementTree(suite).write(path/"TEST-fixture.xml",encoding="utf-8")
 
     def test_exact_source_and_actual_required_inventory(self):
-        self.assertGreaterEqual(len(REQUIRED),336)
+        self.assertEqual(len(REQUIRED),345)
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             raw=root/"raw";raw.mkdir()
@@ -31,6 +31,22 @@ class AndroidJvmEvidenceTest(unittest.TestCase):
             self.assertTrue(verify_export(result,"b"*40)[0])
             with (result/"TEST-fixture.xml").open("ab") as f:f.write(b" ")
             self.assertTrue(any("digest" in x for x in verify_export(result,"a"*40)[0]))
+
+    def test_all_four_design_cases_are_required(self):
+        cases=(
+            ("org.telegram.messenger.banana.BananaGlassStyleTest","joinedTextAndAttachmentCardsUseContentSurfaceNotImageSurface"),
+            ("org.telegram.ui.Business.BusinessBotLayoutTest","longLocalizedLabelsReserveStableDisjointSlots"),
+            ("org.telegram.ui.Business.BusinessBotLayoutTest","narrowWidthsAndLargeLabelsPreserveBothTouchTargets"),
+            ("org.telegram.ui.Business.BusinessBotLayoutTest","requestedInsetClampsInsteadOfOverlappingTrailingActions"),
+        )
+        for case in cases:
+            self.assertIn(case,REQUIRED)
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                self.raw(root,omit=case)
+                self.assertTrue(any("not executed" in x for x in inspect(root)[0]))
+                self.raw(root,skip=case)
+                self.assertTrue(any("skipped" in x for x in inspect(root)[0]))
 
     def test_missing_upstream_test_or_parameter_or_skip_blocks(self):
         for case in (("org.telegram.tgnet.TypeUpgradeTest","upgrade"),

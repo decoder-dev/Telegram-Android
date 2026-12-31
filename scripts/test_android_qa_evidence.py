@@ -1,10 +1,12 @@
+import ast
 import json
+import re
 from pathlib import Path
 import struct
 import tempfile
 import unittest
 import zlib
-from android_qa_evidence import REQUIRED, VARIANTS, REQUIRED_NEW_TESTS, VARIANT_TESTS, VARIANT_TEST_IDS, successful_tests, instrumentation_completed, VOICE_TEST_ID, png_ok, verify
+from android_qa_evidence import REQUIRED, VARIANTS, REQUIRED_NEW_TESTS, VARIANT_TESTS, VARIANT_TEST_IDS, SIGNATURE_TEST_IDS, REMAINDER_TEST_COUNT, DISTINCT_TEST_COUNT, successful_tests, instrumentation_completed, VOICE_TEST_ID, png_ok, verify
 
 
 def chunk(kind, data):
@@ -26,11 +28,12 @@ class AndroidQaEvidenceTest(unittest.TestCase):
                            f"INSTRUMENTATION_STATUS: test={name}\n"
                            "INSTRUMENTATION_STATUS: id=AndroidJUnitRunner\n"
                            "INSTRUMENTATION_STATUS_CODE: 0\n" for cls,name in ids)
-        remainder={("org.telegram.banana.Fixture",name) for name in REQUIRED_NEW_TESTS-VARIANT_TESTS}
-        remainder.update(("org.telegram.banana.Fixture",f"otherTest{i}") for i in range(105-len(remainder)))
+        remainder={("org.telegram.banana.Fixture",name) for name in REQUIRED_NEW_TESTS-VARIANT_TESTS-{name for _,name in SIGNATURE_TEST_IDS}}
+        remainder.update(SIGNATURE_TEST_IDS)
+        remainder.update(("org.telegram.banana.Fixture",f"otherTest{i}") for i in range(REMAINDER_TEST_COUNT-len(remainder)))
         log=("".join(f"--- settings {variant} ---\n"+statuses(sorted(VARIANT_TEST_IDS))+"OK (2 tests)\nINSTRUMENTATION_CODE: -1\n"
                      for variant in sorted(VARIANTS))
-             +"--- remaining tests ---\n"+statuses(sorted(remainder))+"OK (105 tests)\nINSTRUMENTATION_CODE: -1\n")
+             +"--- remaining tests ---\n"+statuses(sorted(remainder))+f"OK ({REMAINDER_TEST_COUNT} tests)\nINSTRUMENTATION_CODE: -1\n")
         (root/"instrumentation.log").write_text(log)
         (root/"offline-voice.log").write_text(statuses([VOICE_TEST_ID])+"OK (1 test)\nINSTRUMENTATION_CODE: -1\n")
 
@@ -58,7 +61,7 @@ class AndroidQaEvidenceTest(unittest.TestCase):
                 path.write_text(text)
                 issues,_=verify(root,"a"*40,api)
                 self.assertTrue(any("duplicate instrumentation" in x for x in issues))
-                self.assertTrue(any("107 distinct" in x for x in issues))
+                self.assertTrue(any(f"{DISTINCT_TEST_COUNT} distinct" in x for x in issues))
 
     def test_legacy_single_aggregate_cannot_authorize_any_api(self):
         for api in (33,34,35,36):
@@ -75,7 +78,9 @@ class AndroidQaEvidenceTest(unittest.TestCase):
              "INSTRUMENTATION_STATUS: test=done\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\n"
              "INSTRUMENTATION_STATUS_CODE: 0\n")
         self.assertEqual(successful_tests(log),[("org.telegram.banana.Fixture","done")])
-        self.assertEqual(len(REQUIRED),347)
+        self.assertEqual(len(REQUIRED),351)
+        self.assertEqual(DISTINCT_TEST_COUNT,111)
+        self.assertEqual(REMAINDER_TEST_COUNT+len(VARIANTS)*len(VARIANT_TEST_IDS),125)
 
     def test_missing_or_wrong_runner_or_terminal_rejected(self):
         for old,new in (
@@ -100,6 +105,37 @@ class AndroidQaEvidenceTest(unittest.TestCase):
             issues,_=verify(root,"a"*40,35)
             self.assertTrue(any("offline voice" in issue for issue in issues))
             self.assertTrue(any("actual emulator" in issue for issue in issues))
+
+    def test_exact_native_source_suite_includes_four_signature_definitions(self):
+        root=Path(__file__).resolve().parents[1]
+        runner=(root/"scripts/run-android-smoke.py").read_text()
+        assignments=ast.parse(runner).body
+        suite=next(ast.literal_eval(n.value) for n in assignments if isinstance(n,ast.Assign)
+                   and any(isinstance(t,ast.Name) and t.id=="SUITE" for t in n.targets))
+        methods=[]
+        for cls in suite.split(","):
+            source=(root/"TMessagesProj_AppStandalone/src/androidTest/java"/(cls.replace(".","/")+".java")).read_text()
+            methods.extend((cls,name) for name in re.findall(r"@Test(?:\([^)]*\))?\s+(?:public\s+)?void\s+(\w+)\s*\(",source))
+        self.assertEqual(len(methods),DISTINCT_TEST_COUNT)
+        self.assertEqual(len(set(methods)),DISTINCT_TEST_COUNT)
+        self.assertTrue(SIGNATURE_TEST_IDS|VARIANT_TEST_IDS <= set(methods))
+        self.assertNotIn("org.telegram.banana.BananaLiveChatTest",suite)
+        self.assertNotIn("org.telegram.banana.BananaTestServerProbe",suite)
+        fixture=(root/"TMessagesProj_AppStandalone/src/androidTest/java/org/telegram/banana/DialogSignatureFixtureTest.java").read_text()
+        self.assertIn('new File(dir,"signature-"+PALETTES[n]+".png")',fixture)
+        self.assertEqual({name for name in REQUIRED if name.startswith("signature-")},
+                         {"signature-Classic White.png","signature-Banana Cream.png","signature-Banana Graphite.png","signature-Classic Black.png"})
+
+    def test_signature_evidence_cannot_be_omitted_or_spoofed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);self.fixture(root,33)
+            path=root/"instrumentation.log"
+            text=path.read_text().replace("INSTRUMENTATION_STATUS: class=org.telegram.banana.DialogSignatureFixtureTest\n", "INSTRUMENTATION_STATUS: class=org.telegram.banana.Forged\n")
+            path.write_text(text)
+            (root/"screens"/"signature-Banana Cream.png").unlink()
+            issues,_=verify(root,"a"*40,33)
+            self.assertTrue(any("missing exact dialog signature" in x for x in issues))
+            self.assertTrue(any("missing screenshots" in x for x in issues))
 
     def test_missing_corrupt_stale_wrong_source_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -88,7 +88,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
           packages: ''
@@ -131,7 +130,7 @@ jobs:
           avd-name: banana-live-test-disposable
           force-avd-creation: true
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader -wipe-data -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
+          emulator-options: -no-window -gpu lavapipe -wipe-data -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
           script: python3 scripts/run-test-network-chat.py --serial emulator-5554 --app build/test-dc-input/app.apk --test build/test-dc-input/test.apk --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" --output build/test-dc-run --explicit-test-network-only
       - name: Destroy disposable guest without unlocking its network
         id: destroy

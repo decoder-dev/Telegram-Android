@@ -17,7 +17,19 @@ REQUIRED_NEW_TESTS = {
     "officialMessageStylePickerPersistsAndIsAccessibleInEveryPalette",
     "officialProtectedSecurityCodeScreenRetainsFlagSecureUntilExit",
     "officialAgentSettingsAndRecentModelsStayScopedWithoutProviderRequests",
+    "documentAccessibilityTypeUsesOriginalExtensionOrMimeFallback",
+    "documentMetadataStaysOneLineAndWithinTransferReserve",
+    "joinedDocumentMediaShapeHasGlassRimOnlyWhenEnabled",
+    "productionDocumentReplyAndBusinessTargetsRenderInEveryPalette",
 }
+SIGNATURE_TEST_IDS = {
+    ("org.telegram.banana.BananaGlassBackdropTest", "documentAccessibilityTypeUsesOriginalExtensionOrMimeFallback"),
+    ("org.telegram.banana.BananaGlassBackdropTest", "documentMetadataStaysOneLineAndWithinTransferReserve"),
+    ("org.telegram.banana.BananaGlassBackdropTest", "joinedDocumentMediaShapeHasGlassRimOnlyWhenEnabled"),
+    ("org.telegram.banana.DialogSignatureFixtureTest", "productionDocumentReplyAndBusinessTargetsRenderInEveryPalette"),
+}
+REMAINDER_TEST_COUNT = 109
+DISTINCT_TEST_COUNT = 111
 SUFFIXES = ("", "-before", "-bottom", "-history", "-story-prompt",
             "-duress-passcode-state", "-message-menu-editor", "-values-top", "-values-bottom",
             "-glass-highlights-dialog", "-equalizer-band-dialog", "-voice-preset-dialog",
@@ -29,7 +41,8 @@ REQUIRED = ({lang+"-"+theme+suffix+".png" for lang in ("en","ru") for theme in T
             | {"local-photo-0.png","local-photo-1.png","attachment-caption-above.png","attachment-crop-editor.png",
                "automatic-proxy-hidden-list.png","en-bookmarks.png","ru-bookmarks.png"}
             | {f"live-palette-{theme}.png" for theme in THEMES}
-            | {f"official135-{lang}-{theme}-style-{style}.png" for lang in ("en","ru") for theme in THEMES for style in ("plain","bubbles")})
+            | {f"official135-{lang}-{theme}-style-{style}.png" for lang in ("en","ru") for theme in THEMES for style in ("plain","bubbles")}
+            | {f"signature-{theme}.png" for theme in THEMES})
 VARIANT_TESTS = {"settingsRenderAndToggleIndependentlyForEachAccount",
                  "officialMessageStylePickerPersistsAndIsAccessibleInEveryPalette"}
 VARIANT_TEST_IDS = {
@@ -148,7 +161,7 @@ def verify(root, commit, api, *, require_clean=True):
     all_distinct=set()
     for name,part in zip(chunks[1::2],chunks[2::2]):
         totals=re.findall(r"OK \((\d+) tests?\)",part)
-        required=105 if name=="remaining tests" else 2
+        required=REMAINDER_TEST_COUNT if name=="remaining tests" else 2
         passed=successful_tests(part)
         unique=set(passed)
         if (not instrumentation_completed(part) or len(totals)!=1 or int(totals[0])!=required or
@@ -164,8 +177,11 @@ def verify(root, commit, api, *, require_clean=True):
     expected={"settings "+variant for variant in VARIANTS}|{"remaining tests"}
     if len(observed)!=len(expected) or set(observed)!=expected:
         issues.append("missing or duplicate theme/locale or remaining test result")
-    if len(all_distinct)!=107:
-        issues.append("expected exactly 107 distinct successful native test identities")
+    if len(all_distinct)!=DISTINCT_TEST_COUNT:
+        issues.append(f"expected exactly {DISTINCT_TEST_COUNT} distinct successful native test identities")
+    if SIGNATURE_TEST_IDS - all_distinct:
+        issues.append("missing exact dialog signature native identities: "+
+                      ", ".join(cls+"#"+name for cls,name in sorted(SIGNATURE_TEST_IDS-all_distinct)))
     actual_test_names = {name for _, name in all_distinct}
     if REQUIRED_NEW_TESTS - actual_test_names:
         issues.append("new required runtime regressions not observed: "+

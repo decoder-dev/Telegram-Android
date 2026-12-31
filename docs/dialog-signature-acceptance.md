@@ -85,8 +85,11 @@ RTL layout in the final palette. This is not a screenshot of a complete chat
 screen and does not claim localized RTL voice or system-wide XL type.
 
 Strict CI now requires 111 distinct native cases per API (formerly 107; three
-new design regressions plus this fixture) and 351 named screenshots per API
-(formerly 347), with separate existing voice and JVM/Rust/signed upgrade gates.
+new design regressions plus this fixture), 125 actual native executions per
+API (16 settings/style across eight fresh-process shards + 109 remainder),
+and 351 named screenshots per API (formerly 347). The separate voice gate,
+345 required JVM cases (341 upstream + 4 design), all four Rust ABI jobs,
+Lavapipe API33/34/35/36 matrix, and signed upgrade gate remain required.
 Before release inspect real output; test code is not evidence that tests passed.
 
 The only preexisting direct ChatActivity fixture intentionally never invokes

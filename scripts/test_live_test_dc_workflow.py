@@ -25,6 +25,8 @@ class ManualWorkflowTest(unittest.TestCase):
         trigger=content.split("\non:",1)[1].split("\npermissions:",1)[0]
         self.assertEqual(re.findall(r"^  ([a-z_]+):",trigger,re.M),["workflow_dispatch","workflow_call"])
         self.assertNotIn("contents: write",content)
+        self.assertIn("-gpu lavapipe -wipe-data",content)
+        self.assertNotIn("cache: gradle",content)
         self.assertNotIn("gh release",content)
         self.assertNotIn("logcat",content)
         for required in ('test "$GITHUB_EVENT_NAME" = workflow_dispatch','test "$CONFIRMATION" = TEST-DC-ONLY',

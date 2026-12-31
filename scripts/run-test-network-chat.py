@@ -8,6 +8,7 @@ import re
 import subprocess
 
 from telegram_test_network_guard import lock, verify, cmd, adb_shell, require, no_preexisting_identity
+from android_qa_evidence import successful_tests, instrumentation_completed
 
 ROOT=Path(__file__).resolve().parents[1]
 PACKAGE="org.telegram.messenger.web"
@@ -23,8 +24,10 @@ def digest(path):
 
 def result(raw):
     stages=re.findall(r"BANANA_LIVE_STAGE=([A-Z_]+)",raw)
-    passed=stages==list(STAGES) and re.search(r"(?m)^OK \(1 test\)\s*$",raw) is not None
-    passed=passed and not re.search(r"FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_STATUS_CODE: -[12]|INSTRUMENTATION_CODE: 0",raw)
+    identity=tuple(CLASS.split("#",1))
+    passed=(stages==list(STAGES) and re.findall(r"(?m)^(OK \(1 test\))[ \t\r]*$",raw)==["OK (1 test)"]
+            and successful_tests(raw)==[identity] and instrumentation_completed(raw)
+            and not re.search(r"FAILURES!!!|Process crashed|Instrumentation timed out|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|INSTRUMENTATION_STATUS_CODE: -[1234]|AssumptionViolatedException",raw))
     return {"result":"success" if passed else "unavailable_or_failed",
             "observed_stages":[stage for stage in stages if stage in STAGES],
             "expected_stages":list(STAGES)}

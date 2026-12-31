@@ -196,7 +196,7 @@ public final class BananaLiveChatTest {
             Constructor<?> ctor=type.getDeclaredConstructor(ChatMessageCell.class);ctor.setAccessible(true);
             AccessibilityNodeInfo node=((AccessibilityNodeProvider)ctor.newInstance(cell)).createAccessibilityNodeInfo(View.NO_ID);
             assertNotNull(node);
-            try {assertTrue("Full synthetic document filename missing from accessibility", 
+            try {assertTrue("Full synthetic document filename missing from accessibility",
                     (String.valueOf(node.getText())+" "+node.getContentDescription()).contains(fileName));}
             finally {node.recycle();}
         } catch(ReflectiveOperationException e) {throw new AssertionError(e);}

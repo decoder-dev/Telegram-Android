@@ -5,7 +5,7 @@ import io
 import hashlib
 import json
 from pathlib import Path
-from android_qa_evidence import successful_tests, instrumentation_completed, voice_passed, VARIANT_TEST_IDS
+from android_qa_evidence import successful_tests, instrumentation_completed, voice_passed, VARIANT_TEST_IDS, SIGNATURE_TEST_IDS, REMAINDER_TEST_COUNT
 import re
 import shutil
 import subprocess
@@ -214,7 +214,8 @@ SUITE = ('org.telegram.banana.MediaConversionAndroidTest,org.telegram.banana.Vid
          'org.telegram.banana.WidgetFrameNodeTest,org.telegram.banana.WidgetResourceLifetimeTest,'
          'org.telegram.banana.GlassLifecycleTest,'
          'org.telegram.messenger.banana.HistoryEvictionTest,'
-         'org.telegram.banana.Official135MigrationTest,org.telegram.banana.Official135FeatureTest')
+         'org.telegram.banana.Official135MigrationTest,org.telegram.banana.Official135FeatureTest,'
+         'org.telegram.banana.DialogSignatureFixtureTest')
 
 
 SETTINGS_TEST = ('org.telegram.banana.BananaSmokeTest#settingsRenderAndToggleIndependentlyForEachAccount,'
@@ -251,7 +252,7 @@ def suite_passed(result, failed, *, expected, variant=False):
     unique = set(passed)
     return (not failed and instrumentation_completed(result) and count == [str(expected)] and
             len(passed) == len(unique) == expected and 'FAILURES!!!' not in result and
-            (unique == VARIANT_TEST_IDS if variant else not unique & VARIANT_TEST_IDS))
+            (unique == VARIANT_TEST_IDS if variant else not unique & VARIANT_TEST_IDS and SIGNATURE_TEST_IDS <= unique))
 
 
 def record_host_memory(label):
@@ -298,7 +299,7 @@ def run_suite():
     result, failed = run_instrumentation(SUITE, excluded=SETTINGS_TEST)
     record_instrumentation_progress('Remaining tests result', result)
     output.append(f'--- remaining tests ---\n{result}')
-    return '\n'.join(output), not suite_passed(result, failed, expected=105)
+    return '\n'.join(output), not suite_passed(result, failed, expected=REMAINDER_TEST_COUNT)
 
 
 logcat_stream_path = args.output_dir / 'logcat-stream.log'

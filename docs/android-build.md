@@ -84,7 +84,8 @@ Only the two Telegram API credential secrets are mapped to the reusable test.
 A mismatch fails before building or starting an emulator. The workflow restores the pinned
 exact-source Rust bundle, compiles x86_64 debug and instrumentation APKs,
 attests actual APK/ABI digests, and starts a new API33 rootable disposable
-emulator. The guard requires provably direct test DC routes, no accounts,
+emulator with the same Lavapipe renderer as the verified offline matrix,
+without an automatic Gradle cache write in this sensitive manual job. The guard requires provably direct test DC routes, no accounts,
 third-party apps, proxies, VPN, adb redirections or unknown host/guest NAT
 redirects; it locks IPv4/IPv6 and forwarding **before installing the app**.
 If any guard is unavailable it stops; never relax it or retry against
@@ -93,8 +94,9 @@ production.
 The test creates at most one new reserved-number identity and accesses only
 its own Saved Messages, with synthetic text/file/IME/reply/pin/download
 checks. Existing-number collisions are logged out unopened, not reused.
-Actual eight-stage result and two synthetic chat screenshots are exported only
-on complete success and verified teardown. Raw staging is never an upload path: a private sanitizer atomically publishes a fixed whitelist and run-bound checksum marker; an independent marker check gates upload. Any interrupted sanitizer or stale/mismatched marker yields only a bare unavailable manifest and marker, no screenshots. No raw device logs or auth/identity values. The emulator is
+Actual eight-stage result, exact raw AndroidJUnitRunner identity and terminal
+success, and two synthetic chat screenshots are required before export,
+alongside verified teardown. Raw staging is never an upload path: a private sanitizer atomically publishes a fixed whitelist and run-bound checksum marker; an independent marker check gates upload. Any interrupted sanitizer or stale/mismatched marker yields only a bare unavailable manifest and marker, no screenshots. No raw device logs or auth/identity values. The emulator is
 destroyed without restoring its network. The artifact
 `banana-test-dc-evidence-<SHA>` is independently checked against exact APK
 and Rust bundle digests. A green offline matrix is not proof of live test DC

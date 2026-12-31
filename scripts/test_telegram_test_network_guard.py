@@ -58,10 +58,16 @@ class TestNetworkGuardTest(unittest.TestCase):
             with self.assertRaises(ValueError):validate_host_redirection("-P OUTPUT ACCEPT\n-A OUTPUT -j "+action,"-P OUTPUT ACCEPT")
 
     def test_only_complete_native_ack_sequence_passes(self):
-        text="\n".join("BANANA_LIVE_STAGE="+s for s in runner.STAGES)+"\nOK (1 test)\n"
+        cls,method=runner.CLASS.split("#",1)
+        text="\n".join("BANANA_LIVE_STAGE="+s for s in runner.STAGES)+f"\nINSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS: id=AndroidJUnitRunner\nINSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)\nINSTRUMENTATION_CODE: -1\n"
         self.assertEqual(runner.result(text)["result"],"success")
         for bad in (text.replace("BANANA_LIVE_STAGE=LOGOUT_ACK",""),text.replace("OK (1 test)","OK (0 tests)"),
-                    text+"FAILURES!!!",text.replace("BANANA_LIVE_STAGE=PIN_ACK","BANANA_LIVE_STAGE=PIN_ACK\nBANANA_LIVE_STAGE=PIN_ACK")):
+                    text+"FAILURES!!!",text.replace("BANANA_LIVE_STAGE=PIN_ACK","BANANA_LIVE_STAGE=PIN_ACK\nBANANA_LIVE_STAGE=PIN_ACK"),
+                    text.replace("id=AndroidJUnitRunner","id=OtherRunner"),text.replace(method,"wrongTest"),
+                    text.replace("INSTRUMENTATION_CODE: -1","INSTRUMENTATION_CODE: 0"),
+                    text.replace("INSTRUMENTATION_STATUS_CODE: 0","INSTRUMENTATION_STATUS_CODE: 1"),
+                    text+"INSTRUMENTATION_STATUS_CODE: -3\n"):
+
             self.assertEqual(runner.result(bad)["result"],"unavailable_or_failed")
 
 
