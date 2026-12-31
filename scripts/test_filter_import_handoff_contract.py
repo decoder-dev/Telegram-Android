@@ -103,7 +103,7 @@ class FilterImportHandoffContract(unittest.TestCase):
         for check in ("R.string.BananaFilterHidden", "getItemAnimator().isRunning()", "TextInfoPrivacyCell",
                       "text.getGlobalVisibleRect(visible)", "expected.contentEquals(text.getText())",
                       "registerFrameCommitCallback(callback)", "committed.await(15",
-                      "writeScreenshot(instrumentation,name)"):
+                      "takeScreenshot()", "partial.renameTo(target)", "boundedImportCall(\"actual final regex screenshot\""):
             self.assertIn(check,helper)
         self.assertNotIn("waitForIdleSync",helper)
         self.assertNotIn("SystemClock.sleep",helper)

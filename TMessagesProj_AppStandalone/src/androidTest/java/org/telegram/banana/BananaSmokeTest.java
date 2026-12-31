@@ -1720,8 +1720,33 @@ public class BananaSmokeTest {
         }
         assertTrue(boundedImportCall("final regex row active before capture",()->finalRegexRowVisible(editor),true));
         scenario(instrumentation,name);
-        writeScreenshot(instrumentation,name);
-        assertTrue(boundedImportCall("final regex row active after capture",()->finalRegexRowVisible(editor),true));
+        if (!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots", "true"))) {
+            File directory=instrumentation.getTargetContext().getExternalFilesDir("banana-smoke");
+            assertNotNull(directory);assertTrue(directory.isDirectory()||directory.mkdirs());
+            File target=new File(directory,name+".png"),partial=new File(directory,name+".png.partial");
+            AtomicBoolean abandoned=new AtomicBoolean();
+            try {
+                boundedImportCall("actual final regex screenshot",()->{
+                    Bitmap bitmap=instrumentation.getUiAutomation().takeScreenshot();
+                    assertNotNull(bitmap);
+                    try {
+                        if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
+                        try(FileOutputStream output=new FileOutputStream(partial)) {
+                            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,output));
+                        }
+                        if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
+                    } finally {
+                        bitmap.recycle();
+                        if(abandoned.get())partial.delete();
+                    }
+                    return null;
+                },false);
+                assertTrue(boundedImportCall("final regex row active after capture",()->finalRegexRowVisible(editor),true));
+                assertTrue("Publish only completed final regex screenshot",partial.renameTo(target));
+            } catch(RuntimeException|AssertionError error) {
+                abandoned.set(true);partial.delete();throw error;
+            }
+        } else assertTrue(boundedImportCall("final regex row remains visible",()->finalRegexRowVisible(editor),true));
     }
 
     private static void capture(Instrumentation instrumentation, String name) throws Exception {
