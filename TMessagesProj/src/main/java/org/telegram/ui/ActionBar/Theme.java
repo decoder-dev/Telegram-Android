@@ -3226,6 +3226,9 @@ public class Theme {
     public static final int key_wallet_comment = colorsCount++;
     public static final int key_wallet_out_commentBorder = colorsCount++;
     public static final int key_wallet_inputCurrency = colorsCount++;
+    // Dedicated text actions; existing key IDs and other accent roles remain unchanged.
+    public static final int key_bananaBusinessActionText = colorsCount++;
+    public static final int key_bananaFilterScopeActionText = colorsCount++;
 
     public static final String key_drawable_botInline = "drawableBotInline";
     public static final String key_drawable_botLink = "drawableBotLink";
@@ -3324,6 +3327,8 @@ public class Theme {
         fallbackKeys.put(key_chat_outSpokenWordBackground, key_chat_outVoiceSeekbarFill); // themes without it: their voice waveform's color
         fallbackKeys.put(key_iv_ab_progress, key_featuredStickers_addButton);
         fallbackKeys.put(key_featuredStickers_addButton2, key_featuredStickers_addButton);
+        fallbackKeys.put(key_bananaBusinessActionText, key_chat_topPanelTitle);
+        fallbackKeys.put(key_bananaFilterScopeActionText, key_dialogButton);
         fallbackKeys.put(key_dialogGiftsBackground, key_windowBackgroundGray);
         fallbackKeys.put(key_dialogGiftsTabText, key_windowBackgroundWhiteGrayText2);
         fallbackKeys.put(key_chat_inQuote, key_featuredStickers_addButtonPressed);

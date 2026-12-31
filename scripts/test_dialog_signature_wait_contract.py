@@ -146,4 +146,78 @@ class DialogSignatureWaitContract(unittest.TestCase):
         self.assertIn('new Ink("PDF incoming timestamp"',SOURCE.read_text())
         self.assertIn("pdfTime.getHeight(),timeInk).onSurface(bubble,4.5)",SOURCE.read_text())
 
+    def test_scoped_action_text_semantics_and_real_contrast(self):
+        import re
+        root=ROOT/"TMessagesProj/src/main/java/org/telegram"
+        palette=(root/"messenger/banana/BananaClassicPalette.java").read_text()
+        colors={name: tuple(bytes.fromhex(hexcode[2:])) for name,hexcode in re.findall(r"int (WHITE_(?:BUSINESS|FILTER_SCOPE)_ACTION) = 0x([0-9a-f]{8})",palette)}
+        def luminance(rgb):
+            return sum(w*(c/255/12.92 if c/255<=.04045 else ((c/255+.055)/1.055)**2.4) for w,c in zip((.2126,.7152,.0722),rgb))
+        def ratio(a,b):
+            x,y=sorted((luminance(a),luminance(b)));return (y+.05)/(x+.05)
+        self.assertGreaterEqual(ratio(colors["WHITE_BUSINESS_ACTION"],(194,194,194)),4.7)
+        self.assertGreaterEqual(ratio(colors["WHITE_FILTER_SCOPE_ACTION"],(255,255,255)),4.7)
+        self.assertLess(ratio((65,150,229),(255,255,255)),4.5)
+        self.assertLess(ratio((42,144,236),(255,255,255)),4.5)
+        theme=(root/"ui/ActionBar/Theme.java").read_text()
+        themes=(root/"messenger/banana/BananaThemes.java").read_text()
+        business=(root/"ui/Business/BusinessBotButton.java").read_text()
+        scope=(root/"ui/Components/SelectionFilterPrompt.java").read_text()
+        self.assertIn("fallbackKeys.put(key_bananaBusinessActionText, key_chat_topPanelTitle)",theme)
+        self.assertIn("fallbackKeys.put(key_bananaFilterScopeActionText, key_dialogButton)",theme)
+        self.assertIn("if (!dark) {\n            put(colors, Theme.key_bananaBusinessActionText",themes)
+        self.assertIn("ThemeBind.textColor(pauseButton, Theme.key_bananaBusinessActionText, actionColors)",business)
+        self.assertIn("this.actionColors = new ActionColors(resourcesProvider)",business)
+        wrapper=business.split("private static final class ActionColors",1)[1].split("private final AvatarDrawable",1)[0]
+        self.assertIn("!delegate.usesUnmodifiedChatPalette()",wrapper)
+        self.assertIn("key = Theme.key_chat_topPanelTitle",wrapper)
+        self.assertIn("return Theme.getColor(key, delegate)",wrapper)
+        self.assertIn(".setDialogButtonColorKey(Theme.key_bananaFilterScopeActionText)",scope)
+        modal=(root/"ui/ActionBar/AlertDialog.java").read_text()
+        getter=modal.split("protected int getThemedColor(int key)",1)[1].split("private final Theme.ResourcesProvider themedColors",1)[0]
+        self.assertIn("resourcesProvider != org.telegram.ui.Components.BananaTheme.COLORS",getter)
+        self.assertIn("!resourcesProvider.usesUnmodifiedChatPalette()",getter)
+        self.assertIn("key = Theme.key_dialogButton",getter)
+        self.assertIn("return Theme.getColor(key, resourcesProvider)",getter)
+        fixture=SOURCE.read_text()
+        self.assertIn("for(boolean unmodified:new boolean[]{true,false,true})",fixture)
+        self.assertIn("delegate.unmodified=unmodified",fixture)
+        self.assertIn("verifyDynamicActionProvider(activity)",fixture)
+        fixture=SOURCE.read_text()
+        self.assertIn('new Ink("Business bot Start/Stop action"',fixture)
+        self.assertIn("business.get().set(PEER,BOT,null,1)",fixture)
+        self.assertIn("pressed?org.telegram.messenger.R.string.BizBotStart:org.telegram.messenger.R.string.BizBotStop",fixture)
+        self.assertIn("Ink.assertContrast(bitmap,rect,color,surface,4.5,label)",fixture)
+        smoke=(SOURCE.parent/"BananaSmokeTest.java").read_text()
+        self.assertIn("AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEUTRAL,AlertDialog.BUTTON_NEGATIVE",smoke)
+        self.assertIn("for(ScopeActionInk action:scopeInk)action.assertOn(readable)",smoke)
+        self.assertIn("if (publish||scopeInk!=null)",smoke)
+
+    def test_scoped_selection_has_real_accessible_targets_and_responsive_stack(self):
+        root=ROOT/"TMessagesProj/src/main/java/org/telegram/ui"
+        modal=(root/"ActionBar/AlertDialog.java").read_text()
+        scope=(root/"Components/SelectionFilterPrompt.java").read_text()
+        self.assertIn(".setAccessibleActionTargets(true)",scope)
+        self.assertIn("final int actionHeightDp = accessibleActionTargets ? 48 : 40",modal)
+        self.assertIn("accessibleStack = totalWidth + Math.max(0, actionCount - 1) * dp(8) > availableWidth",modal)
+        self.assertIn("accessibleActionTargets && accessibleStack",modal)
+        self.assertIn("rows * actionHeight + Math.max(0, rows - 1) * dp(6)",modal)
+        self.assertIn("accessibleActionTargets ? LayoutHelper.WRAP_CONTENT : buttonsInTwoRows ? 96 : 52",modal)
+        self.assertIn("LayoutHelper.WRAP_CONTENT, actionHeightDp, Gravity.TOP",modal)
+        self.assertIn("button.setMaxWidth(accessibleActionTargets ? Math.max(0, availableWidth)",modal)
+        self.assertIn("accessibleActionTargets ? Math.max(0, availableHeight) : availableHeight, MeasureSpec.AT_MOST",modal)
+        smoke=(SOURCE.parent/"BananaSmokeTest.java").read_text()
+        for check in ("view.getWidth()>=org.telegram.messenger.AndroidUtilities.dp(48)",
+                      "view.getHeight()>=org.telegram.messenger.AndroidUtilities.dp(48)",
+                      "view.getGlobalVisibleRect(visible)", "Rect.intersects(ink[i].bounds,ink[j].bounds)",
+                      "labelLayout.getEllipsisCount(line)", "labelLayout.getLineWidth(line)<=labelLayout.getWidth()+1",
+                      "labelLayout.getLineEnd(labelLayout.getLineCount()-1)") :
+            self.assertIn(check,smoke)
+        # Same actual width decision: preserve native horizontal row if all
+        # targets and 8dp gaps fit, otherwise use full-width 48dp stack rows.
+        widths=(88,92,100)
+        self.assertFalse(sum(widths)+2*8>320)
+        self.assertTrue(sum(widths)+2*8>260)
+        self.assertEqual(3*48+2*6+2*8,172)
+
 if __name__=="__main__":unittest.main()

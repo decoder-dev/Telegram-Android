@@ -54,6 +54,10 @@ public final class BananaThemes {
                 Theme.key_chat_outTimeText, Theme.key_chat_outTimeSelectedText);
         put(colors, Theme.key_chat_topPanelMessage, dark
                 ? BananaClassicPalette.BLACK_PANEL_SECONDARY : BananaClassicPalette.WHITE_PANEL_SECONDARY);
+        if (!dark) {
+            put(colors, Theme.key_bananaBusinessActionText, BananaClassicPalette.WHITE_BUSINESS_ACTION);
+            put(colors, Theme.key_bananaFilterScopeActionText, BananaClassicPalette.WHITE_FILTER_SCOPE_ACTION);
+        }
     }
 
     private static void applyCream(SparseIntArray colors) {

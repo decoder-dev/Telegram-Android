@@ -15,6 +15,8 @@ public final class SelectionFilterPrompt {
         AtomicBoolean completed = new AtomicBoolean();
         LongConsumer finish = scope -> { if (completed.compareAndSet(false, true)) selected.accept(scope); };
         return new AlertDialog.Builder(context, colors)
+                .setDialogButtonColorKey(Theme.key_bananaFilterScopeActionText)
+                .setAccessibleActionTargets(true)
                 .setTitle(LocaleController.getString(R.string.BananaFilterAdd))
                 .setMessage(LocaleController.getString(R.string.BananaFilterSelectionInfo))
                 .setPositiveButton(LocaleController.getString(R.string.BananaFilterThisChat), (dialog, which) -> finish.accept(dialogId))

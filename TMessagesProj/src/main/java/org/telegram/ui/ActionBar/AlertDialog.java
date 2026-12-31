@@ -261,6 +261,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     private boolean focusable;
 
     private boolean verticalButtons;
+    private boolean accessibleActionTargets;
     private boolean twoRowsButtonsWhenNeeded;
     private boolean buttonsInTwoRows;
 
@@ -475,7 +476,10 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                         View child = buttonsLayout.getChildAt(a);
                         if (child instanceof TextView) {
                             TextView button = (TextView) child;
-                            button.setMaxWidth(dp((availableWidth - dp(24)) / 2));
+                            // The accessible row/stack decision needs each action's
+                            // actual intrinsic width (the old half-width cap could
+                            // make a clipped label falsely appear to fit).
+                            button.setMaxWidth(accessibleActionTargets ? Math.max(0, availableWidth) : dp((availableWidth - dp(24)) / 2));
                         }
                     }
                     buttonsLayout.measure(childFullWidthMeasureSpec, heightMeasureSpec);
@@ -538,7 +542,11 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     }
 
                     availableHeight -= layoutParams.bottomMargin + layoutParams.topMargin;
-                    contentScrollView.measure(childFullWidthMeasureSpec, MeasureSpec.makeMeasureSpec(availableHeight, MeasureSpec.AT_MOST));
+                    // A narrow, short window may reserve more height for the
+                    // three real action rows than remains for scrolling content.
+                    // Never encode a negative content height as a MeasureSpec.
+                    contentScrollView.measure(childFullWidthMeasureSpec, MeasureSpec.makeMeasureSpec(
+                            accessibleActionTargets ? Math.max(0, availableHeight) : availableHeight, MeasureSpec.AT_MOST));
                     availableHeight -= contentScrollView.getMeasuredHeight();
                 } else {
                     if (progressViewContainer != null) {
@@ -1090,7 +1098,10 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             scrollContainer.addView(customView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, customViewHeight));
         }
         if (hasButtons) {
-            if (!verticalButtons) {
+            final int actionHeightDp = accessibleActionTargets ? 48 : 40;
+            // The scoped three-action layout measures real widths to choose a
+            // row or stack on every native layout, including narrow RTL windows.
+            if (!verticalButtons && !accessibleActionTargets) {
                 int buttonsWidth = 0;
                 TextPaint paint = new TextPaint();
                 paint.setTextSize(dp(16));
@@ -1127,11 +1138,25 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 buttonsLayout = linearLayout;
             } else {
                 buttonsLayout = new FrameLayout(getContext()) {
+                    private boolean accessibleStack;
+
                     @Override
                     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                         int count = getChildCount();
                         View positiveButton = null;
                         int width = right - left;
+                        if (accessibleActionTargets && accessibleStack) {
+                            int y = getPaddingTop();
+                            // The same semantic order as the existing vertical
+                            // dialog buttons: Cancel, Shared, This chat.
+                            for (int tag : new int[] {BUTTON_NEGATIVE, BUTTON_NEUTRAL, BUTTON_POSITIVE}) {
+                                View child = findViewWithTag(tag);
+                                if (child == null) continue;
+                                child.layout(getPaddingLeft(), y, width - getPaddingRight(), y + child.getMeasuredHeight());
+                                y += child.getMeasuredHeight() + dp(6);
+                            }
+                            return;
+                        }
                         if (buttonsInTwoRows) {
                             final View change = findViewWithTag(BUTTON_NEUTRAL);
                             final View delete = findViewWithTag(BUTTON_NEGATIVE_2);
@@ -1218,6 +1243,33 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                         int totalWidth = 0;
                         int availableWidth = getMeasuredWidth() - getPaddingLeft() - getPaddingRight();
                         int count = getChildCount();
+                        if (accessibleActionTargets) {
+                            int actionCount = 0;
+                            int actionHeight = dp(actionHeightDp);
+                            for (int a = 0; a < count; a++) {
+                                View child = getChildAt(a);
+                                if (!(child instanceof TextView) || child.getTag() == null) continue;
+                                // Respect actual available width, including the capped
+                                // dialog width and padding (not the global display).
+                                child.measure(MeasureSpec.makeMeasureSpec(Math.max(0, availableWidth), MeasureSpec.AT_MOST),
+                                        MeasureSpec.makeMeasureSpec(actionHeight, MeasureSpec.EXACTLY));
+                                totalWidth += child.getMeasuredWidth();
+                                actionCount++;
+                            }
+                            accessibleStack = totalWidth + Math.max(0, actionCount - 1) * dp(8) > availableWidth;
+                            if (accessibleStack) {
+                                for (int a = 0; a < count; a++) {
+                                    View child = getChildAt(a);
+                                    if (!(child instanceof TextView) || child.getTag() == null) continue;
+                                    child.measure(MeasureSpec.makeMeasureSpec(Math.max(0, availableWidth), MeasureSpec.EXACTLY),
+                                            MeasureSpec.makeMeasureSpec(actionHeight, MeasureSpec.EXACTLY));
+                                }
+                            }
+                            int rows = accessibleStack ? actionCount : 1;
+                            setMeasuredDimension(getMeasuredWidth(), getPaddingTop() + getPaddingBottom()
+                                    + rows * actionHeight + Math.max(0, rows - 1) * dp(6));
+                            return;
+                        }
                         if (buttonsInTwoRows) {
                             final int childWidth = Math.max(0, (availableWidth - dp(8)) / 2);
                             for (int a = 0; a < count; a++) {
@@ -1264,7 +1316,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 buttonsLayout.setPadding(dp(8), dp(8), dp(8), dp(8));
             }
             containerView.addView(buttonsLayout, LayoutHelper.createLinear(
-                LayoutHelper.MATCH_PARENT, buttonsInTwoRows ? 96 : 52));
+                LayoutHelper.MATCH_PARENT, accessibleActionTargets ? LayoutHelper.WRAP_CONTENT : buttonsInTwoRows ? 96 : 52));
             if (topAnimationIsNew) {
                 buttonsLayout.setTranslationY(-dp(8));
             }
@@ -1293,9 +1345,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
                 textView.setPadding(dp(12), 0, dp(12), 0);
                 if (verticalButtons) {
-                    buttonsLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
+                    buttonsLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, actionHeightDp, Gravity.FILL_HORIZONTAL));
                 } else {
-                    buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.TOP | Gravity.RIGHT));
+                    buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, actionHeightDp, Gravity.TOP | Gravity.RIGHT));
                 }
                 textView.setOnClickListener(v -> {
                     if (textView.isLoading()) return;
@@ -1334,9 +1386,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
                 textView.setPadding(dp(12), 0, dp(12), 0);
                 if (verticalButtons) {
-                    buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
+                    buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, actionHeightDp, Gravity.FILL_HORIZONTAL));
                 } else {
-                    buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.TOP | Gravity.RIGHT));
+                    buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, actionHeightDp, Gravity.TOP | Gravity.RIGHT));
                 }
                 textView.setOnClickListener(v -> {
                     if (textView.isLoading()) return;
@@ -1375,9 +1427,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
                 textView.setPadding(dp(12), 0, dp(12), 0);
                 if (verticalButtons) {
-                    buttonsLayout.addView(textView, 1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
+                    buttonsLayout.addView(textView, 1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, actionHeightDp, Gravity.FILL_HORIZONTAL));
                 } else {
-                    buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.TOP | Gravity.LEFT));
+                    buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, actionHeightDp, Gravity.TOP | Gravity.LEFT));
                 }
                 textView.setOnClickListener(v -> {
                     if (textView.isLoading()) return;
@@ -1416,9 +1468,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
                 textView.setPadding(dp(12), 0, dp(12), 0);
                 if (verticalButtons) {
-                    buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
+                    buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, actionHeightDp, Gravity.FILL_HORIZONTAL));
                 } else {
-                    buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.TOP | Gravity.RIGHT));
+                    buttonsLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, actionHeightDp, Gravity.TOP | Gravity.RIGHT));
                 }
                 textView.setOnClickListener(v -> {
                     if (textView.isLoading()) return;
@@ -2657,6 +2709,14 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     }
 
     protected int getThemedColor(int key) {
+        // This role is used only by the filter-scope modal. Resolve against the
+        // live provider because a chat can change its theme/wallpaper while open.
+        // Extras uses its own global-palette provider, not a per-chat override.
+        if (key == Theme.key_bananaFilterScopeActionText && resourcesProvider != null
+                && resourcesProvider != org.telegram.ui.Components.BananaTheme.COLORS
+                && !resourcesProvider.usesUnmodifiedChatPalette()) {
+            key = Theme.key_dialogButton;
+        }
         return Theme.getColor(key, resourcesProvider);
     }
 
@@ -2809,6 +2869,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
         public Builder setDialogButtonColorKey(int key) {
             alertDialog.dialogButtonColorKey = key;
+            return this;
+        }
+
+        /** Opt in to real 48dp targets for a three-action selection prompt. */
+        public Builder setAccessibleActionTargets(boolean value) {
+            alertDialog.accessibleActionTargets = value;
             return this;
         }
 

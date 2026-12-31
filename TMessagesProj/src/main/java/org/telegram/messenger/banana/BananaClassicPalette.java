@@ -16,5 +16,10 @@ public final class BananaClassicPalette {
     public static final int WHITE_PANEL_SECONDARY = 0xff424b56;
     public static final int BLACK_PANEL_SECONDARY = 0xffd0d5de;
 
+    // Scoped readable blue text on Classic White. The business panel also
+    // budgets for the 76% glass scrim over a dark wallpaper.
+    public static final int WHITE_BUSINESS_ACTION = 0xff0d3f71;
+    public static final int WHITE_FILTER_SCOPE_ACTION = 0xff176ca8;
+
     private BananaClassicPalette() {}
 }

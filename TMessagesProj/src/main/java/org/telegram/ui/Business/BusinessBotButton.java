@@ -35,6 +35,23 @@ import org.telegram.ui.Components.LayoutHelper;
 public class BusinessBotButton extends FrameLayout {
 
     private final int currentAccount;
+    // ThemeBind weakly retains named providers; keep this narrow binding alive
+    // with the button, while the original provider retains all its usual roles.
+    private final Theme.ResourcesProvider actionColors;
+
+    private static final class ActionColors implements Theme.ResourcesProvider {
+        private final Theme.ResourcesProvider delegate;
+        ActionColors(Theme.ResourcesProvider delegate) {
+            this.delegate = delegate;
+        }
+        @Override
+        public int getColor(int key) {
+            if (key == Theme.key_bananaBusinessActionText && delegate != null && !delegate.usesUnmodifiedChatPalette()) {
+                key = Theme.key_chat_topPanelTitle;
+            }
+            return Theme.getColor(key, delegate);
+        }
+    }
 
     private final AvatarDrawable avatarDrawable;
     private final BackupImageView avatarView;
@@ -55,6 +72,7 @@ public class BusinessBotButton extends FrameLayout {
         super(context);
 
         this.currentAccount = chatActivity.getCurrentAccount();
+        this.actionColors = new ActionColors(resourcesProvider);
         paused = false;
 
         avatarView = new BackupImageView(context);
@@ -104,7 +122,7 @@ public class BusinessBotButton extends FrameLayout {
         ThemeBind.selectorBackground(pauseButton, Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
         pauseButton.setTextSize(dp(14));
         pauseButton.setGravity(Gravity.CENTER);
-        ThemeBind.textColor(pauseButton, Theme.key_chat_topPanelTitle, resourcesProvider);
+        ThemeBind.textColor(pauseButton, Theme.key_bananaBusinessActionText, actionColors);
         pauseButton.setPadding(dp(13), 0, dp(13), 0);
         pauseButton.setOnClickListener(v -> {
             paused = !paused;

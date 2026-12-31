@@ -36,6 +36,10 @@ jobs:
           PUBLISH_RELEASE: ${{ inputs.publish_release }}
         run: |
           version="$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)"
+          base_code="$(sed -n 's/^APP_VERSION_CODE=//p' gradle.properties)"
+          [[ "$base_code" =~ ^[0-9]+$ ]]
+          test "$((base_code * 10 + 9))" -gt 74949
+          test "$version" != 13.4.6 && test "$version" != 13.5.0
           if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             test "$SKIP_CHECKS" = false
             # Stable artifacts must be independently reviewed before publication.
@@ -254,7 +258,11 @@ jobs:
     # Optional upstream acceptance branches are skipped by design. Do not let
     # the implicit success() check propagate their skips past the successful build.
     if: ${{ always() && !cancelled() && needs.build.result == 'success' }}
-    name: Signed in-place upgrade from 13.4.6
+    name: Signed in-place upgrade from ${{ matrix.baseline }}
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: ['13.4.6', '13.5.0']
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -267,10 +275,12 @@ jobs:
       - name: Download exact signed APK and pinned previous stable
         env:
           GH_TOKEN: ${{ github.token }}
+          BASELINE: ${{ matrix.baseline }}
         run: |
           mkdir -p build/upgrade-input/previous build/upgrade-input/new
-          gh release download v13.4.6 --repo decoder-dev/Telegram-Android --pattern BananaGram-13.4.6-release.apk --dir build/upgrade-input/previous
-          printf '%s  %s\n' e5e9042f7467cfe42ccefc8c206415afaaca642f9817643c2ac4842131cfa5a9 build/upgrade-input/previous/BananaGram-13.4.6-release.apk | sha256sum --check
+          baseline_sha="$(PYTHONPATH=scripts python3 -c 'import os; from signed_upgrade_smoke import BASELINES; print(BASELINES[os.environ["BASELINE"]][1])')"
+          gh release download "v$BASELINE" --repo decoder-dev/Telegram-Android --pattern "BananaGram-$BASELINE-release.apk" --dir build/upgrade-input/previous
+          printf '%s  %s\n' "$baseline_sha" "build/upgrade-input/previous/BananaGram-$BASELINE-release.apk" | sha256sum --check
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "BananaGram-release-$GITHUB_SHA" --dir build/upgrade-input/new
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
@@ -286,14 +296,15 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          force-avd-creation: true
           disable-animations: true
-          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
-          script: python3 scripts/signed_upgrade_smoke.py --old build/upgrade-input/previous/BananaGram-13.4.6-release.apk --new build/upgrade-input/new --tools "$ANDROID_HOME/build-tools/36.0.0" --commit "$GITHUB_SHA" --version "$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)" --code "$(( $(sed -n 's/^APP_VERSION_CODE=//p' gradle.properties) * 10 + 9 ))" --api 33 --output build/signed-upgrade
+          emulator-options: -no-window -gpu lavapipe -wipe-data -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072
+          script: python3 scripts/signed_upgrade_smoke.py --baseline ${{ matrix.baseline }} --old build/upgrade-input/previous/BananaGram-${{ matrix.baseline }}-release.apk --new build/upgrade-input/new --tools "$ANDROID_HOME/build-tools/36.0.0" --commit "$GITHUB_SHA" --version "$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)" --code "$(( $(sed -n 's/^APP_VERSION_CODE=//p' gradle.properties) * 10 + 9 ))" --api 33 --output build/signed-upgrade
       - name: Upload signed upgrade evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-signed-upgrade-${{ github.sha }}
+          name: android-signed-upgrade-${{ github.sha }}-${{ matrix.baseline }}
           path: build/signed-upgrade/
           if-no-files-found: warn
           retention-days: 14
@@ -317,35 +328,33 @@ jobs:
           path: build/release-output
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: android-signed-upgrade-${{ github.sha }}
+          pattern: android-signed-upgrade-${{ github.sha }}-*
           path: build/signed-upgrade
+          merge-multiple: false
       - name: Publish signed prerelease for in-app updates
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SKIP_CHECKS: ${{ inputs.skip_checks }}
         run: |
-          python3 - <<'PYCODE'
-          import hashlib, json, pathlib, os
-          evidence = json.loads(pathlib.Path("build/signed-upgrade/upgrade.json").read_text())
-          apks = list(pathlib.Path("build/release-output").glob("*.apk"))
-          assert len(apks) == 1
-          assert evidence["result"] == "success"
-          assert evidence["commit"] == os.environ["GITHUB_SHA"]
-          assert evidence["new_sha256"] == hashlib.sha256(apks[0].read_bytes()).hexdigest()
-          PYCODE
           version="$(sed -n 's/^APP_VERSION_NAME=//p' gradle.properties)"
+          code="$(( $(sed -n 's/^APP_VERSION_CODE=//p' gradle.properties) * 10 + 9 ))"
+          python3 scripts/verify_signed_upgrade_evidence.py --release build/release-output --evidence build/signed-upgrade --commit "$GITHUB_SHA" --version "$version" --code "$code"
           printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$'
           tag="v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo 'This release already exists; refuse to replace published update assets' >&2
-            exit 1
-          fi
+          # GH_TOKEN authenticates gh against private repositories. Atomic create
+          # (never PATCH) rejects an existing or concurrent tag. Any API failure
+          # aborts under the runner's bash -e; no tag is reused or deleted.
+          created_sha="$(gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" --jq '.object.sha')"
+          test "$created_sha" = "$GITHUB_SHA"
+          resolved_sha="$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')"
+          test "$resolved_sha" = "$GITHUB_SHA"
+          # If release creation fails, retain the exact tag for independent review.
           notes="$RUNNER_TEMP/bananagram-release-notes.md"
           cp docs/prerelease-notes.md "$notes"
           if [ "$SKIP_CHECKS" = true ]; then
             printf '\n%s\n' 'Этот кандидат выпущен без нового прогона автоматических тестов. Подпись и параметры APK проверены при сборке.' >> "$notes"
           fi
           gh release create "$tag" build/release-output/* \
-            --target "$GITHUB_SHA" --title "BananaGram Android $version" \
+            --verify-tag --target "$GITHUB_SHA" --title "BananaGram Android $version" \
             --prerelease --notes-file "$notes"

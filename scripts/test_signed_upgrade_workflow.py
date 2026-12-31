@@ -24,6 +24,10 @@ class SignedUpgradeWorkflowTest(unittest.TestCase):
         self.assertIn("scripts/signed_upgrade_smoke.py", upgrade)
         self.assertIn("android-signed-upgrade-${{ github.sha }}", upgrade)
         self.assertIn("-gpu lavapipe", upgrade)
+        self.assertIn("baseline: ['13.4.6', '13.5.0']",upgrade)
+        self.assertIn("force-avd-creation: true",upgrade)
+        self.assertIn("-wipe-data",upgrade)
+        self.assertIn("name: android-signed-upgrade-${{ github.sha }}-${{ matrix.baseline }}",upgrade)
         self.assertNotIn("-gpu off", upgrade)
         # The literal condition above must allow a successful build even when
         # optional ancestor checks are skipped, never a failed/skipped build.
@@ -36,9 +40,15 @@ class SignedUpgradeWorkflowTest(unittest.TestCase):
         publish = job("publish_prerelease")
         self.assertIn("needs: [build, signed_upgrade]", publish)
         self.assertIn("if: ${{ always() && !cancelled() && inputs.publish_release && needs.build.result == 'success' && needs.signed_upgrade.result == 'success' }}", publish)
-        self.assertIn('assert evidence["result"] == "success"', publish)
-        self.assertIn('assert evidence["commit"] == os.environ["GITHUB_SHA"]', publish)
-        self.assertIn('assert evidence["new_sha256"] == hashlib.sha256(apks[0].read_bytes()).hexdigest()', publish)
+        self.assertIn("verify_signed_upgrade_evidence.py",publish)
+        self.assertIn("merge-multiple: false",publish)
+        self.assertNotIn("git ls-remote",publish)
+        self.assertIn("GH_TOKEN: ${{ github.token }}",publish)
+        self.assertIn('test "$created_sha" = "$GITHUB_SHA"',publish)
+        self.assertIn('test "$resolved_sha" = "$GITHUB_SHA"',publish)
+        self.assertNotIn("--method PATCH",publish)
+        self.assertIn('gh api --method POST',publish)
+        self.assertIn('--verify-tag --target "$GITHUB_SHA"',publish)
         self.assertIn("grep -Eq '^[0-9]+\\.[0-9]+\\.[0-9]+-rc\\.[0-9]+$'", publish)
         statuses = ("success", "failure", "cancelled", "skipped")
         for build, upgrade, requested, cancelled in itertools.product(statuses, statuses, (False, True), (False, True)):
@@ -49,6 +59,7 @@ class SignedUpgradeWorkflowTest(unittest.TestCase):
         policy = job("release_policy")
         self.assertIn('test "$SKIP_CHECKS" = false', policy)
         self.assertIn('test "$PUBLISH_RELEASE" = false', policy)
+        self.assertIn('-gt 74949',policy)
 
 
 if __name__ == "__main__":

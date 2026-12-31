@@ -1494,6 +1494,51 @@ public class BananaSmokeTest {
         throw new AssertionError("Import preview did not become visible after previous window detached: " + state);
     }
 
+    private static final class ScopeActionInk {
+        final Rect bounds; final int color,surface; final String name;
+        ScopeActionInk(android.widget.TextView view,int surface,String name) {
+            assertTrue("Actual selection action must be enabled and visible",view.isShown()&&view.isEnabled()&&view.isLaidOut());
+            int[] location=new int[2];view.getLocationOnScreen(location);
+            bounds=new Rect(location[0],location[1],location[0]+view.getWidth(),location[1]+view.getHeight());
+            assertTrue("Actual selection action must be at least 48dp wide",view.getWidth()>=org.telegram.messenger.AndroidUtilities.dp(48));
+            assertTrue("Actual selection action must be at least 48dp tall",view.getHeight()>=org.telegram.messenger.AndroidUtilities.dp(48));
+            Rect visible=new Rect();
+            assertTrue("Actual selection action must have full visible target",view.getGlobalVisibleRect(visible)&&
+                    visible.width()>=view.getWidth()&&visible.height()>=view.getHeight());
+            color=view.getCurrentTextColor();this.surface=surface;this.name=name;
+            assertEquals("Actual scope modal surface must be opaque",255,android.graphics.Color.alpha(surface));
+        }
+        void assertOn(Bitmap bitmap) {
+            DialogSignatureFixtureTest.assertSolidTextInk(bitmap,bounds,color,surface,name);
+        }
+    }
+
+    private static ScopeActionInk[] selectionScopeInk(BananaFiltersActivity screen,AlertDialog dialog) {
+        int surface=Theme.getColor(Theme.key_dialogBackground,screen.getResourceProvider());
+        int[] buttons={AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEUTRAL,AlertDialog.BUTTON_NEGATIVE};
+        int[] strings={R.string.BananaFilterThisChat,R.string.BananaFilterShared,R.string.Cancel};
+        ScopeActionInk[] ink=new ScopeActionInk[buttons.length];
+        for(int n=0;n<buttons.length;n++) {
+            View view=dialog.getButton(buttons[n]);
+            assertTrue("Real selection action must use native text",view instanceof android.widget.TextView);
+            android.widget.TextView text=(android.widget.TextView)view;
+            String label=LocaleController.getString(strings[n]);
+            assertEquals(label,text.getText().toString());
+            android.text.Layout labelLayout=text.getLayout();
+            assertNotNull("Actual native action label layout required",labelLayout);
+            assertTrue("Actual native action label cannot be empty",labelLayout.getLineCount()>0);
+            for(int line=0;line<labelLayout.getLineCount();line++) {
+                assertEquals("Actual visible scope label must not ellipsize: "+label,0,labelLayout.getEllipsisCount(line));
+                assertTrue("Actual visible scope label must fit layout width: "+label,labelLayout.getLineWidth(line)<=labelLayout.getWidth()+1);
+            }
+            assertEquals("Actual native action layout must retain all label text",label.length(),labelLayout.getLineEnd(labelLayout.getLineCount()-1));
+            ink[n]=new ScopeActionInk(text,surface,"Selection scope action "+label);
+        }
+        for(int i=0;i<ink.length;i++)for(int j=i+1;j<ink.length;j++)
+            assertFalse("Actual selection action targets must not overlap",Rect.intersects(ink[i].bounds,ink[j].bounds));
+        return ink;
+    }
+
     /** Captures the real focused preview frame; no global looper-idle dependency. */
     private static void captureImportPreview(Instrumentation instrumentation, BananaFiltersActivity screen,
                                              AlertDialog preview, String name) throws Exception {
@@ -1524,7 +1569,10 @@ public class BananaSmokeTest {
         }
         scenario(instrumentation, name + "-frame-committed");
         assertTrue(boundedImportCall("preview active before screenshot", () -> activeImportDialog(screen, preview, decor), true));
-        if (!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots", "true"))) {
+        ScopeActionInk[] scopeInk=name.endsWith("-filter-selection-scope")
+                ? boundedImportCall("actual selection scope action bounds",()->selectionScopeInk(screen,preview),true) : null;
+        boolean publish=!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots", "true"));
+        if (publish||scopeInk!=null) {
             File directory = instrumentation.getTargetContext().getExternalFilesDir("banana-smoke");
             assertNotNull(directory); assertTrue(directory.isDirectory() || directory.mkdirs());
             File target = new File(directory, name + ".png"), partial = new File(directory, name + ".png.partial");
@@ -1533,18 +1581,28 @@ public class BananaSmokeTest {
                 boundedImportCall("actual preview screenshot", () -> {
                     Bitmap bitmap = instrumentation.getUiAutomation().takeScreenshot();
                     assertNotNull(bitmap);
+                    Bitmap readable=bitmap;
                     try {
                         if (abandoned.get() || Thread.currentThread().isInterrupted()) throw new AssertionError("Screenshot cancelled");
+                        if(scopeInk!=null) {
+                            if(bitmap.getConfig()==Bitmap.Config.HARDWARE) {
+                                readable=bitmap.copy(Bitmap.Config.ARGB_8888,false);
+                                assertNotNull("Actual scope action pixels must be readable",readable);
+                            }
+                            for(ScopeActionInk action:scopeInk)action.assertOn(readable);
+                        }
+                        if(!publish)return null;
                         try (FileOutputStream output = new FileOutputStream(partial)) {
                             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output));
                         }
                     } finally {
+                        if(readable!=null&&readable!=bitmap)readable.recycle();
                         bitmap.recycle();
                         if (abandoned.get()) partial.delete();
                     }
                     return null;
                 }, false);
-                assertTrue("Publish only completed native screenshot", partial.renameTo(target));
+                if(publish)assertTrue("Publish only completed native screenshot", partial.renameTo(target));
             } catch (RuntimeException | AssertionError e) {
                 abandoned.set(true); partial.delete(); throw e;
             }

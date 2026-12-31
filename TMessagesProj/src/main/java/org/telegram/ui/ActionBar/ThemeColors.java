@@ -926,6 +926,8 @@ public class ThemeColors {
         defaultColors[key_telegram_color] = TELEGRAM_COLOR;
         defaultColors[key_telegram_color_text] = TELEGRAM_COLOR_TEXT;
 
+        defaultColors[key_bananaBusinessActionText] = defaultColors[key_chat_topPanelTitle];
+        defaultColors[key_bananaFilterScopeActionText] = defaultColors[key_dialogButton];
         return defaultColors;
     }
 
@@ -1798,6 +1800,8 @@ public class ThemeColors {
         colorKeysMap.put(key_telegram_color_text, "telegram_color_text");
         colorKeysMap.put(key_telegram_color_dialogsLogo, "telegram_color_dialogsLogo");
 
+        colorKeysMap.put(key_bananaBusinessActionText, "bananaBusinessActionText");
+        colorKeysMap.put(key_bananaFilterScopeActionText, "bananaFilterScopeActionText");
         return colorKeysMap;
     }
 

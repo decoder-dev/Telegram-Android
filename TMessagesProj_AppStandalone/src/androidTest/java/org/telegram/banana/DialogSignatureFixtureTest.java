@@ -179,7 +179,7 @@ public class DialogSignatureFixtureTest {
         View action=(View)field(bar,"pauseButton"),menu=(View)field(bar,"menuView"),text=(View)field(bar,"textLayout");
         if(!laidOut(action)||!laidOut(menu)||!laidOut(text))return null;
         AnimatedTextView botTitle=(AnimatedTextView)field(bar,"titleView"),botStatus=(AnimatedTextView)field(bar,"subtitleView");
-        if(!laidOut(botTitle)||!laidOut(botStatus)||botTitle.isAnimating()||botStatus.isAnimating()||
+        if(!laidOut(botTitle)||!laidOut(botStatus)||botTitle.isAnimating()||botStatus.isAnimating()||((AnimatedTextView)action).isAnimating()||
                 !BOT_NAME.contentEquals(botTitle.getText()))return null;
         StringBuilder stamp=new StringBuilder();
         for(View view:new View[]{decor,doc,reply,bar,action,menu,text})geometry(stamp,view);
@@ -475,6 +475,40 @@ public class DialogSignatureFixtureTest {
         }
     }
 
+    /** Binding regression only: exercise mutable provider on the actual production
+     * lookup objects. These sentinel colors never draw or enter screenshot evidence. */
+    private static void verifyDynamicActionProvider(LaunchActivity host) {
+        final class MutableProvider implements Theme.ResourcesProvider {
+            boolean unmodified=true;
+            @Override public boolean usesUnmodifiedChatPalette(){return unmodified;}
+            @Override public int getColor(int key) {
+                if(key==Theme.key_bananaBusinessActionText||key==Theme.key_bananaFilterScopeActionText)return 0xff123456;
+                if(key==Theme.key_chat_topPanelTitle||key==Theme.key_dialogButton)return 0xff654321;
+                return Theme.getColor(key);
+            }
+        }
+        MutableProvider delegate=new MutableProvider();
+        try {
+            Class<?> cls=Class.forName("org.telegram.ui.Business.BusinessBotButton$ActionColors");
+            Constructor<?> ctor=cls.getDeclaredConstructor(Theme.ResourcesProvider.class);ctor.setAccessible(true);
+            Theme.ResourcesProvider action=(Theme.ResourcesProvider)ctor.newInstance(delegate);
+            org.telegram.ui.ActionBar.AlertDialog modal=new org.telegram.ui.ActionBar.AlertDialog.Builder(host,delegate).create();
+            java.lang.reflect.Method color=org.telegram.ui.ActionBar.AlertDialog.class.getDeclaredMethod("getThemedColor",int.class);
+            color.setAccessible(true);
+            for(boolean unmodified:new boolean[]{true,false,true}) {
+                delegate.unmodified=unmodified;
+                int expected=unmodified?0xff123456:0xff654321;
+                assertEquals("Live business provider must switch original/semantic role",expected,action.getColor(Theme.key_bananaBusinessActionText));
+                assertEquals("Live scope provider must switch original/semantic role",expected,((Integer)color.invoke(modal,Theme.key_bananaFilterScopeActionText)).intValue());
+            }
+        } catch(ReflectiveOperationException error){throw new AssertionError(error);}
+    }
+
+    static void assertSolidTextInk(Bitmap bitmap,Rect rect,int color,int surface,String label) {
+        Ink.assertInk(bitmap,rect,color,label);
+        Ink.assertContrast(bitmap,rect,color,surface,4.5,label);
+    }
+
     /** A flat bubble like the old screenshots must fail even when it matches
      * the target ink color. This tiny negative bitmap is never exported. */
     private static void rejectFlatInkRegion() {
@@ -511,6 +545,8 @@ public class DialogSignatureFixtureTest {
         assertEquals("Local completed document must have file control",MediaActionDrawable.ICON_FILE,((RadialProgress2)field(doc,"radialProgress")).getIcon());
         Layout quoteAuthor=(Layout)field(reply,"replyNameLayout");
         AnimatedTextView botTitle=(AnimatedTextView)field(bar,"titleView");
+        AnimatedTextView botAction=(AnimatedTextView)field(bar,"pauseButton");
+        assertEquals(LocaleController.getString(pressed?org.telegram.messenger.R.string.BizBotStart:org.telegram.messenger.R.string.BizBotStop),botAction.getText().toString());
         assertFalse("Generic PDF reply must not reserve a reply thumbnail",(boolean)field(reply,"needReplyImage"));
         assertFalse("Outgoing reply must draw its normal bubble",reply.getMessageObject().shouldDrawWithoutBackground());
         int quoteX=reply.replyStartX-AndroidUtilities.dp(1)-(int)field(reply,"replyNameOffset")+AndroidUtilities.dp(10);
@@ -548,7 +584,9 @@ public class DialogSignatureFixtureTest {
                 new Ink("PDF transfer control",doc,bx,by,AndroidUtilities.dp(44),AndroidUtilities.dp(44),loader),
                 new Ink("Outgoing reply body",reply,reply.textX,reply.textY,reply.getWidth()-reply.textX,reply.getMessageObject().textHeight(),Theme.getColor(Theme.key_chat_messageTextOut)),
                 new Ink("Reply author",reply,quoteX,quoteY,quoteAuthor.getWidth(),quoteAuthor.getHeight(),quoteAuthor.getPaint().getColor()),
-                new Ink("Business bot title",botTitle,0,0,botTitle.getWidth(),botTitle.getHeight(),botTitle.getPaint().getColor())
+                new Ink("Business bot title",botTitle,0,0,botTitle.getWidth(),botTitle.getHeight(),botTitle.getPaint().getColor()),
+                new Ink("Business bot Start/Stop action",botAction,0,0,botAction.getWidth(),botAction.getHeight(),botAction.getPaint().getColor())
+                        .onSurface(Theme.getColor(Theme.key_windowBackgroundWhite),4.5)
         };
         String palette=Theme.getActiveTheme().name;
         if(!BananaThemePolicy.WHITE.equals(palette)&&!BananaThemePolicy.BLACK.equals(palette))return common;
@@ -636,6 +674,7 @@ public class DialogSignatureFixtureTest {
         onMain("initialize application",ApplicationLoader::postInitApplication);
         assertFalse(UserConfig.getInstance(0).isClientActivated());
         final LaunchActivity activity=awaitHost(i);
+        onMain("verify dynamic action provider routing",()->verifyDynamicActionProvider(activity));
         final Theme.ThemeInfo original=Theme.getActiveTheme();
         final int previousStyle=SharedConfig.getMessageStyle(),previousSize=SharedConfig.fontSize;
         final boolean previousRtl=LocaleController.isRTL;
@@ -696,11 +735,19 @@ public class DialogSignatureFixtureTest {
                     phase(i,PALETTES[n]+(publish?" screenshot complete":" actual pixels verified"));
                     // Keep the published normal screenshot. Verify the native pressed state
                     // on an additional actual frame without creating new required PNGs.
-                    onMain(PALETTES[n]+" highlight actual document",()->docCell.get().setHighlighted(true));
+                    onMain(PALETTES[n]+" highlight actual document and bind paused bot state",()->{
+                        docCell.get().setHighlighted(true);
+                        // Bind real paused state without clicking the networked business action.
+                        business.get().set(PEER,BOT,null,1);
+                    });
                     awaitStableFixture(dialog.get(),docCell.get(),replyCell.get(),business.get(),PALETTES[n]+" selected preview");
                     Ink[] pressedInk=mainCall(()->visibleInk(docCell.get(),replyCell.get(),business.get(),true),MAIN_TIMEOUT_MS,"actual pressed ink regions");
                     shot(i,PALETTES[n],pressedInk,false,true);
-                    onMain(PALETTES[n]+" clear document highlight",()->docCell.get().setHighlighted(false));
+                    onMain(PALETTES[n]+" restore normal document and bot state",()->{
+                        docCell.get().setHighlighted(false);
+                        business.get().set(PEER,BOT,null,0);
+                    });
+                    awaitStableFixture(dialog.get(),docCell.get(),replyCell.get(),business.get(),PALETTES[n]+" restored preview");
                     onMain(PALETTES[n]+" verify actual cells",()->{
                         ChatMessageCell doc=docCell.get(),reply=replyCell.get();
                         assertEquals("Actual fixture must retain visible rendered geometry",stable,fixtureSnapshot(dialog.get(),doc,reply,business.get()));
