@@ -106,7 +106,7 @@ jobs:
           private_log="$(mktemp "$RUNNER_TEMP/banana-live-build-XXXXXX")"
           chmod 600 "$private_log"
           trap 'rm -f "$private_log"' EXIT
-          if ! python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.workers.max=2 -Pandroid.injected.build.abi=x86_64 :TMessagesProj:verifyBananaReleaseCredentials :TMessagesProj_AppStandalone:assembleAfatDebug :TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest >"$private_log" 2>&1; then
+          if ! python3 scripts/build-android.py -- -Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.workers.max=2 -Pandroid.injected.build.abi=x86_64 -PbananaLiveTestX86_64=true :TMessagesProj:verifyBananaReleaseCredentials :TMessagesProj_AppStandalone:assembleAfatDebug :TMessagesProj_AppStandalone:assembleAfatDebugAndroidTest >"$private_log" 2>&1; then
             echo 'Debug/instrumentation compilation failed; no live test performed.'
             exit 1
           fi

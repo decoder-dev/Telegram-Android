@@ -44,6 +44,18 @@ class ManualWorkflowTest(unittest.TestCase):
         self.assertIn("--expect-success",content)
         self.assertNotIn("cp build/test-dc",content)
 
+    def test_live_only_uses_explicit_x86_64_packaging_and_release_stays_fat(self):
+        live=(ROOT/".github/workflows/android-test-dc.yml").read_text()
+        app_gradle=(ROOT/"TMessagesProj_AppStandalone/build.gradle").read_text()
+        self.assertIn("-Pandroid.injected.build.abi=x86_64 -PbananaLiveTestX86_64=true",live)
+        self.assertIn("providers.gradleProperty('bananaLiveTestX86_64').orNull",app_gradle)
+        self.assertIn("def bananaLiveTestX86Only = bananaLiveTestX86Value == 'true'",app_gradle)
+        self.assertRegex(app_gradle,r'(?s)if \(bananaLiveTestX86Only\) \{\s*abiFilters "x86_64"\s*\} else \{\s*abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"')
+        self.assertRegex(app_gradle,r'(?s)if \(bananaLiveTestX86Only\) \{\s*excludes \+= \["\*\*/armeabi-v7a/\*\*", "\*\*/arm64-v8a/\*\*", "\*\*/x86/\*\*"\]')
+        self.assertRegex(app_gradle,r"(?s)if \(bananaLiveTestX86Only\) \{\s*androidComponents.beforeVariants \{ variant ->\s*if \(variant.buildType != 'debug'\) \{\s*variant.enable = false")
+        for other in (ROOT/".github/workflows/android.yml",ROOT/".github/workflows/release.yml",ROOT/"codemagic.yaml"):
+            self.assertNotIn("bananaLiveTestX86_64",other.read_text())
+
     def test_existing_default_workflow_route_only_explicit_reviewed_token(self):
         caller=(ROOT/".github/workflows/android.yml").read_text()
         block=caller.split("  live_test_dc:",1)[1].split("  rust_bundle:",1)[0]

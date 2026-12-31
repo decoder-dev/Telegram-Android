@@ -168,3 +168,16 @@ Signed release migration requires its own separately reviewed, authorized
 signed-device test harness: debug instrumentation cannot establish continuity
 of a release-signed installed session. The existing signed upgrade test remains
 unsigned-account, signed-APK in-place smoke only.
+
+
+### Explicit live-only native ABI packaging
+
+The reviewed test-DC workflow passes both the IDE native compilation selector
+and `-PbananaLiveTestX86_64=true`. The latter explicitly limits the
+`afat` app flavor to x86_64 and removes other known ABI directories from
+native packaging, including transitive AAR contents. Non-debug app variants
+are disabled in this mode; ordinary offline CI and distributable universal
+APK builds do not select it. Attestation still requires x86_64-only native
+ZIP contents and the Telegram library (and rejects other ABIs in the test
+APK). Fixed diagnostic codes distinguish ZIP open, duplicate, CRC/read,
+native set and missing Telegram library failures without exposing entries.

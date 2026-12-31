@@ -49,7 +49,7 @@ class LiveAttestationTest(unittest.TestCase):
             with self.assertRaisesRegex(AttestationError, "^test_manifest$"):
                 self.check(tree=tree, badging=f"package: name='{PACKAGE}.test'\ninstrumentation: name='androidx.test.runner.AndroidJUnitRunner' targetPackage='{PACKAGE}'")
         self.archive("AndroidManifest.xml", "lib/arm64-v8a/libtest.so")
-        with self.assertRaisesRegex(AttestationError, "^test_zip_abi$"):
+        with self.assertRaisesRegex(AttestationError, "^test_zip_abi:native_set$"):
             self.check()
 
     def test_app_still_requires_debug_exact_native_abi_and_tmessages(self):
@@ -58,10 +58,55 @@ class LiveAttestationTest(unittest.TestCase):
         with self.assertRaisesRegex(AttestationError,"^app_manifest$"):
             self.check(app=True,badging=f"package: name='{PACKAGE}'\n")
         self.archive("lib/x86_64/libtmessages.49.so","lib/arm64-v8a/libother.so")
-        with self.assertRaisesRegex(AttestationError,"^app_zip_abi$"):
+        with self.assertRaisesRegex(AttestationError,"^app_zip_abi:native_set$"):
             self.check(app=True)
         self.archive("lib/x86_64/libother.so")
-        with self.assertRaisesRegex(AttestationError,"^app_zip_abi$"):
+        with self.assertRaisesRegex(AttestationError,"^app_zip_abi:telegram_lib_missing$"):
+            self.check(app=True)
+
+    def test_zip_failure_reasons_are_fixed_and_never_include_entry_names(self):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            self.archive("AndroidManifest.xml", "lib/x86_64/libtmessages.49.so",
+                         "lib/x86_64/private-fixture.so", "lib/x86_64/private-fixture.so")
+        with self.assertRaisesRegex(AttestationError, "^app_zip_abi:duplicate$"):
+            self.check(app=True)
+        self.archive("AndroidManifest.xml", "lib/x86_64/libtmessages.49.so")
+        # Corrupt the real stored data (without corrupting its central directory).
+        with zipfile.ZipFile(self.apk) as archive:
+            entry=archive.getinfo("lib/x86_64/libtmessages.49.so")
+        data=bytearray(self.apk.read_bytes())
+        from struct import unpack_from
+        filename_len,extra_len=unpack_from("<HH",data,entry.header_offset+26)
+        data[entry.header_offset+30+filename_len+extra_len]^=1
+        self.apk.write_bytes(data)
+        with self.assertRaisesRegex(AttestationError, "^app_zip_abi:crc_or_read$"):
+            self.check(app=True)
+        self.archive("AndroidManifest.xml", "lib/x86_64/libtmessages.49.so")
+        with patch("live_test_dc_evidence.zipfile.ZipFile.testzip", return_value="private-fixture"):
+            with self.assertRaisesRegex(AttestationError, "^app_zip_abi:crc_or_read$"):
+                self.check(app=True)
+        with patch("live_test_dc_evidence.zipfile.ZipFile.testzip",
+                   side_effect=zipfile.BadZipFile("private-fixture")):
+            with self.assertRaisesRegex(AttestationError, "^app_zip_abi:crc_or_read$"):
+                self.check(app=True)
+        self.apk.write_bytes(b"not a ZIP")
+        with self.assertRaisesRegex(AttestationError, "^app_zip_abi:zip_open$"):
+            self.check(app=True)
+
+    def test_instrumentation_and_app_reject_any_non_x86_64_native_payload(self):
+        for abi in ("x86", "armeabi-v7a", "arm64-v8a", "riscv64"):
+            with self.subTest(abi=abi):
+                self.archive("lib/x86_64/libtmessages.49.so", f"lib/{abi}/libdependency.so")
+                with self.assertRaisesRegex(AttestationError, "^app_zip_abi:native_set$"):
+                    self.check(app=True)
+                with self.assertRaisesRegex(AttestationError, "^test_zip_abi:native_set$"):
+                    self.check()
+        # Instrumentation may have no native payload, but app must carry Telegram.
+        self.archive("AndroidManifest.xml")
+        self.assertEqual(self.check(), digest(self.apk))
+        with self.assertRaisesRegex(AttestationError, "^app_zip_abi:native_set$"):
             self.check(app=True)
 
     def test_tool_error_is_fixed_stage_and_stderr_is_discarded(self):

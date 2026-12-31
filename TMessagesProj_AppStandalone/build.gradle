@@ -2,6 +2,14 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.telegram.build-app-plugin'
 apply plugin: 'org.telegram.tl-methods'
 
+// Only the explicitly reviewed, disposable test-DC job selects this build mode.
+// The ordinary debug matrix and distributable afat standalone remain unchanged.
+def bananaLiveTestX86Value = providers.gradleProperty('bananaLiveTestX86_64').orNull
+if (bananaLiveTestX86Value != null && bananaLiveTestX86Value != 'true') {
+    throw new GradleException("bananaLiveTestX86_64 must be true or absent")
+}
+def bananaLiveTestX86Only = bananaLiveTestX86Value == 'true'
+
 repositories {
     google()
     mavenCentral()
@@ -75,6 +83,11 @@ android {
         jniLibs {
             useLegacyPackaging = true
             keepDebugSymbols += ["**/libpython.zip.so", "**/libffmpeg.zip.so"]
+            // IDE injected ABI limits native compilation, not necessarily all AAR contents.
+            // Keep the actual app AND instrumentation native ZIP inventory x86_64 only.
+            if (bananaLiveTestX86Only) {
+                excludes += ["**/armeabi-v7a/**", "**/arm64-v8a/**", "**/x86/**"]
+            }
         }
     }
 
@@ -115,7 +128,11 @@ android {
     productFlavors {
         afat {
             ndk {
-                abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+                if (bananaLiveTestX86Only) {
+                    abiFilters "x86_64"
+                } else {
+                    abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+                }
             }
             sourceSets.standalone {
                 manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
@@ -152,6 +169,15 @@ android {
 
     lint {
         checkReleaseBuilds = false
+    }
+}
+
+// Never permit a distributable variant to exist in test-only packaging mode.
+if (bananaLiveTestX86Only) {
+    androidComponents.beforeVariants { variant ->
+        if (variant.buildType != 'debug') {
+            variant.enable = false
+        }
     }
 }
 

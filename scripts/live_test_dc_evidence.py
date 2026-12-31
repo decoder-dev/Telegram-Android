@@ -11,6 +11,7 @@ import shutil
 import tempfile
 from live_test_dc_publish import publish
 import zipfile
+import zlib
 from pathlib import Path
 from android_qa_evidence import png_ok
 
@@ -47,10 +48,21 @@ class AttestationError(ValueError):
     pass
 
 
+class ZipAttestationError(ValueError):
+    """A fixed internal reason; never report a ZIP entry or raw exception."""
+    pass
+
+
 @contextmanager
 def attestation_stage(code):
     try:
         yield
+    except ZipAttestationError as exc:
+        # Whitelist fixed diagnostic codes rather than emitting archive paths or data.
+        reason=str(exc)
+        require(reason in {"duplicate", "crc_or_read", "native_set", "telegram_lib_missing", "zip_open"},
+                "Unexpected ZIP attestation reason")
+        raise AttestationError(code+":"+reason) from exc
     except (ValueError,OSError,subprocess.SubprocessError,zipfile.BadZipFile) as exc:
         # Only fixed source-controlled stage codes may escape; no tool output or paths.
         raise AttestationError(code) from exc
@@ -93,15 +105,27 @@ def apk_metadata(path,aapt,package,app):
 
 
 def verify_apk_zip(path,app):
-    with zipfile.ZipFile(path) as z:
-        names=z.namelist()
-        require(len(names)==len(set(names)) and z.testzip() is None,"Invalid APK ZIP")
-        native={n.split("/")[1] for n in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so",n)}
-        if app:
-            require(native=={"x86_64"} and any(re.fullmatch(r"lib/x86_64/libtmessages[^/]*\.so",n) for n in names),
-                    "Expected actual x86_64-only Telegram native APK")
-        else:
-            require(native<= {"x86_64"},"Wrong instrumentation ABI")
+    try:
+        with zipfile.ZipFile(path) as z:
+            names=z.namelist()
+            if len(names)!=len(set(names)):
+                raise ZipAttestationError("duplicate")
+            try:
+                bad_entry=z.testzip()
+            except (zipfile.BadZipFile,OSError,RuntimeError,NotImplementedError,EOFError,zlib.error,struct.error) as exc:
+                raise ZipAttestationError("crc_or_read") from exc
+            if bad_entry is not None:
+                raise ZipAttestationError("crc_or_read")
+            native={n.split("/")[1] for n in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so",n)}
+            if app:
+                if native!={"x86_64"}:
+                    raise ZipAttestationError("native_set")
+                if not any(re.fullmatch(r"lib/x86_64/libtmessages[^/]*\.so",n) for n in names):
+                    raise ZipAttestationError("telegram_lib_missing")
+            elif not native<= {"x86_64"}:
+                raise ZipAttestationError("native_set")
+    except (zipfile.BadZipFile,OSError) as exc:
+        raise ZipAttestationError("zip_open") from exc
     return digest(path)
 
 
