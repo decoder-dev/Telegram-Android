@@ -1422,17 +1422,51 @@ public class BananaSmokeTest {
 
     private static AlertDialog awaitImportPreview(BananaFiltersActivity screen, AlertDialog input, View oldDecor) {
         long deadline = SystemClock.uptimeMillis() + 15000;
+        AlertDialog[] candidate = {null};
+        View[] candidateDecor = {null};
+        boolean[] candidateEverAttached = {false}, candidateEverShowing = {false};
         while (SystemClock.uptimeMillis() < deadline) {
             AlertDialog preview = boundedImportCall("preview window handoff", () -> {
                 LaunchActivity activity = LaunchActivity.instance;
                 assertTrue("Import fragment must remain active during handoff", activity != null && !activity.isDestroyed() &&
-                        !activity.isFinishing() && screen.getParentActivity() == activity &&
-                        activity.getActionBarLayout().getLastFragment() == screen);
-                if (!(screen.getVisibleDialog() instanceof AlertDialog) || screen.getVisibleDialog() == input) return null;
-                AlertDialog next = (AlertDialog) screen.getVisibleDialog();
+                        !activity.isFinishing() && screen.getParentActivity() == activity && !screen.isPaused() && !screen.isFinished &&
+                        activity.getActionBarLayout() != null && activity.getActionBarLayout().getLastFragment() == screen);
+                android.app.Dialog visible = screen.getVisibleDialog();
+                if (candidate[0] == null) {
+                    if (visible == null || visible == input) return null;
+                    assertTrue("Only the native preview dialog may replace the import", visible instanceof AlertDialog);
+                    candidate[0] = (AlertDialog) visible;
+                }
+                AlertDialog next = candidate[0];
+                assertSame("The exact preview candidate must not disappear or be replaced", next, visible);
                 assertFalse("Previous import window must detach before opening preview", oldDecor.isAttachedToWindow());
-                if (next.getWindow() == null) return null;
-                return activeImportDialog(screen, next, next.getWindow().getDecorView()) ? next : null;
+                assertFalse("Preview must not begin dismissing before becoming visible", next.isDismissed());
+                if (next.getWindow() == null) {
+                    assertNull("Preview must not lose its previously observed window", candidateDecor[0]);
+                    return null;
+                }
+                View decor = next.getWindow().getDecorView();
+                if (candidateDecor[0] == null) candidateDecor[0] = decor;
+                assertSame("Preview must keep its original decor", candidateDecor[0], decor);
+                // BaseFragment publishes its dialog reference before Android's window attach.
+                // This is a readiness poll, not acceptance of an unattached dialog.
+                assertTrue("Previously shown preview must not stop showing", !candidateEverShowing[0] || next.isShowing());
+                assertTrue("Previously attached preview must not detach", !candidateEverAttached[0] || decor.isAttachedToWindow());
+                candidateEverShowing[0] |= next.isShowing();
+                candidateEverAttached[0] |= decor.isAttachedToWindow();
+                if (!next.isShowing() || !decor.isAttachedToWindow()) return null;
+                if (!activeImportDialog(screen, next, decor)) return null;
+                assertTrue("Native preview title must be visible", hasVisibleDialogText(decor,
+                        LocaleController.getString(R.string.BananaFiltersPreview)));
+                assertNotNull("Preview must have its actual summary", next.getMessageTextView());
+                assertTrue("Preview must describe the actual imported fixture",
+                        next.getMessageTextView().isShown() && next.getMessageTextView().getText().toString().contains("extra-fixture"));
+                assertTrue("Preview must offer actual Apply and Cancel controls",
+                        next.getButton(DialogInterface.BUTTON_POSITIVE) != null &&
+                                next.getButton(DialogInterface.BUTTON_POSITIVE).isShown() &&
+                                next.getButton(DialogInterface.BUTTON_NEGATIVE) != null &&
+                                next.getButton(DialogInterface.BUTTON_NEGATIVE).isShown());
+                return next;
             }, true);
             if (preview != null) return preview;
             SystemClock.sleep(50);
@@ -1440,6 +1474,9 @@ public class BananaSmokeTest {
         String state = boundedImportCall("preview handoff terminal state", () ->
                 "oldAttached=" + oldDecor.isAttachedToWindow() + ", oldShowing=" + input.isShowing() + ", oldDismissed=" + input.isDismissed() +
                 ", visibleSource=" + (screen.getVisibleDialog() == input) + ", visibleNone=" + (screen.getVisibleDialog() == null) +
+                ", candidateKnown=" + (candidate[0] != null) + ", candidateShowing=" + (candidate[0] != null && candidate[0].isShowing()) +
+                ", candidateAttached=" + (candidateDecor[0] != null && candidateDecor[0].isAttachedToWindow()) +
+                ", candidateFocused=" + (candidateDecor[0] != null && candidateDecor[0].hasWindowFocus()) +
                 ", paused=" + screen.isPaused() + ", finished=" + screen.isFinished, true);
         throw new AssertionError("Import preview did not become visible after previous window detached: " + state);
     }

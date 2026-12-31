@@ -52,6 +52,34 @@ class FilterImportHandoffContract(unittest.TestCase):
         self.assertIn("AndroidUtilities.cancelRunOnUIThread(finish)", cleanup)
         self.assertIn("detach_or_dismiss_timeout", handoff)
 
+    def test_native_candidate_window_attachment_is_readiness_not_early_failure(self):
+        source = QA.read_text()
+        handoff = source.split("private static AlertDialog awaitImportPreview(", 1)[1].split(
+            "/** Captures the real focused preview frame", 1)[0]
+        for guard in ('assertSame("The exact preview candidate must not disappear or be replaced", next, visible)',
+                      'assertFalse("Previous import window must detach before opening preview", oldDecor.isAttachedToWindow())',
+                      'assertFalse("Preview must not begin dismissing before becoming visible", next.isDismissed())',
+                      'assertSame("Preview must keep its original decor", candidateDecor[0], decor)',
+                      '!screen.isPaused() && !screen.isFinished',
+                      '!candidateEverShowing[0] || next.isShowing()',
+                      '!candidateEverAttached[0] || decor.isAttachedToWindow()',
+                      'candidateEverShowing[0] |= next.isShowing()',
+                      'candidateEverAttached[0] |= decor.isAttachedToWindow()',
+                      'R.string.BananaFiltersPreview', 'getText().toString().contains("extra-fixture")',
+                      'next.getButton(DialogInterface.BUTTON_POSITIVE).isShown()',
+                      'next.getButton(DialogInterface.BUTTON_NEGATIVE).isShown()'):
+            self.assertIn(guard, handoff)
+        readiness = handoff.index("if (!next.isShowing() || !decor.isAttachedToWindow()) return null;")
+        strict = handoff.index("if (!activeImportDialog(screen, next, decor)) return null;")
+        self.assertLess(readiness, strict)
+        self.assertLess(strict, handoff.index("return next;"))
+        self.assertIn("SystemClock.uptimeMillis() + 15000", handoff)
+        self.assertIn("throw new AssertionError", handoff)
+        strictHelper = source.split("private static boolean activeImportDialog(", 1)[1].split(
+            "private static AlertDialog awaitImportPreview(", 1)[0]
+        self.assertIn("dialog.isShowing() && decor.isAttachedToWindow()", strictHelper)
+        self.assertIn("decor.hasWindowFocus() && decor.isLaidOut()", strictHelper)
+
     def test_native_preview_keeps_semantics_and_actual_frame(self):
         source = QA.read_text()
         helper = source.split("private static <T> T boundedImportCall(", 1)[1].split("private static void checkImportDialogs(", 1)[0]
