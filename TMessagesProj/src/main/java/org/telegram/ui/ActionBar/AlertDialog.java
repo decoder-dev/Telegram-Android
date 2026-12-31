@@ -1147,8 +1147,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                         int width = right - left;
                         if (accessibleActionTargets && accessibleStack) {
                             int y = getPaddingTop();
-                            // The same semantic order as the existing vertical
-                            // dialog buttons: Cancel, Shared, This chat.
+                            // Preserve the existing stacked choice order:
+                            // Cancel, alternate (neutral), primary (positive).
                             for (int tag : new int[] {BUTTON_NEGATIVE, BUTTON_NEUTRAL, BUTTON_POSITIVE}) {
                                 View child = findViewWithTag(tag);
                                 if (child == null) continue;
@@ -2709,8 +2709,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     }
 
     protected int getThemedColor(int key) {
-        // This role is used only by the filter-scope modal. Resolve against the
-        // live provider because a chat can change its theme/wallpaper while open.
+        // This existing role is opt-in for the filter-scope and story-privacy
+        // choice prompts. Resolve against the live provider because a chat can
+        // change its theme/wallpaper while open.
         // Extras uses its own global-palette provider, not a per-chat override.
         if (key == Theme.key_bananaFilterScopeActionText && resourcesProvider != null
                 && resourcesProvider != org.telegram.ui.Components.BananaTheme.COLORS
@@ -2872,7 +2873,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             return this;
         }
 
-        /** Opt in to real 48dp targets for a three-action selection prompt. */
+        /** Opt in to real 48dp targets for a three-choice prompt. */
         public Builder setAccessibleActionTargets(boolean value) {
             alertDialog.accessibleActionTargets = value;
             return this;

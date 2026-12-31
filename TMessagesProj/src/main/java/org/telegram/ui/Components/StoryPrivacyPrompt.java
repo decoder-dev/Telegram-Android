@@ -23,6 +23,8 @@ public final class StoryPrivacyPrompt {
             if (completed.compareAndSet(false, true)) selected.accept(choice);
         };
         return new AlertDialog.Builder(context, colors)
+                .setDialogButtonColorKey(Theme.key_bananaFilterScopeActionText)
+                .setAccessibleActionTargets(true)
                 .setTitle(LocaleController.getString(R.string.BananaStoryPromptTitle))
                 .setMessage(LocaleController.getString(R.string.BananaStoryPromptInfo))
                 .setPositiveButton(LocaleController.getString(R.string.BananaStoryEnableGhost), (dialog, which) -> finish.accept(Choice.ENABLE_GHOST))

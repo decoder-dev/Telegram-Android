@@ -738,53 +738,299 @@ public class BananaSmokeTest {
         }
     }
 
+    private static final class StoryPromptFrame {
+        final View decor;
+        final Rect[] bounds;
+        final int[] actionColors;
+        final int surface;
+        final String[] labels;
+        StoryPromptFrame(View decor,Rect[] bounds,int[] actionColors,int surface,String[] labels) {
+            this.decor=decor;this.bounds=bounds;this.actionColors=actionColors;this.surface=surface;this.labels=labels;
+        }
+        boolean same(StoryPromptFrame other) {
+            return other!=null&&decor==other.decor&&surface==other.surface&&
+                    java.util.Arrays.equals(bounds,other.bounds)&&java.util.Arrays.equals(actionColors,other.actionColors)&&
+                    java.util.Arrays.equals(labels,other.labels);
+        }
+        void assertActionInk(Bitmap bitmap) {
+            for(int n=0;n<bounds.length;n++)
+                DialogSignatureFixtureTest.assertSolidTextInk(bitmap,bounds[n],actionColors[n],surface,"Story privacy choice "+labels[n]);
+        }
+    }
+
+    private static void assertStoryOwner(LaunchActivity activity) {
+        assertTrue("Story prompt owner must remain the active activity",LaunchActivity.instance==activity&&
+                !activity.isFinishing()&&!activity.isDestroyed());
+    }
+
+    /** Native AlertDialog starts with scale/alpha animation; a laid-out button
+     * alone is not a stable physical hit target. Only inspect on main. */
+    private static StoryPromptFrame storyPromptFrame(LaunchActivity activity,AlertDialog dialog,View[] originalDecor) {
+        assertStoryOwner(activity);
+        assertFalse("Story prompt must not dismiss before the chosen input",dialog.isDismissed());
+        if(dialog.getWindow()==null)return null;
+        View decor=dialog.getWindow().getDecorView();
+        if(originalDecor[0]!=null) {
+            assertSame("Story prompt must retain its original attached window",originalDecor[0],decor);
+            assertTrue("Previously attached story prompt must not detach before input",decor.isAttachedToWindow());
+        }
+        if(!dialog.isShowing()||!decor.isAttachedToWindow())return null;
+        if(originalDecor[0]==null)originalDecor[0]=decor;
+        if(!decor.hasWindowFocus()||!decor.isLaidOut()||decor.isLayoutRequested())return null;
+        View card=dialog.getContainerView();
+        if(card==null||!card.isShown()||!card.isLaidOut()||card.isLayoutRequested())return null;
+        int[] buttons={DialogInterface.BUTTON_POSITIVE,DialogInterface.BUTTON_NEUTRAL,DialogInterface.BUTTON_NEGATIVE};
+        int[] strings={R.string.BananaStoryEnableGhost,R.string.BananaStoryOpenNormally,R.string.Cancel};
+        Rect[] bounds=new Rect[buttons.length];
+        int[] actionColors=new int[buttons.length];
+        String[] labels=new String[buttons.length];
+        int surface=Theme.getColor(Theme.key_dialogBackground,org.telegram.ui.Components.BananaTheme.COLORS);
+        assertEquals("Actual story modal surface must be opaque",255,android.graphics.Color.alpha(surface));
+        for(int n=0;n<buttons.length;n++) {
+            View view=dialog.getButton(buttons[n]);
+            if(!(view instanceof android.widget.TextView)||!view.isShown()||!view.isEnabled()||
+                    !view.isAttachedToWindow()||!view.isLaidOut()||view.isLayoutRequested()||
+                    view.getWidth()<=0||view.getHeight()<=0)return null;
+            // Wait for the actual card/ancestor scale and fade to finish,
+            // including either CardWindow or ScreenWindow presentation.
+            for(View ancestor=view;;) {
+                if(ancestor.getAlpha()!=1f||ancestor.getScaleX()!=1f||ancestor.getScaleY()!=1f)return null;
+                if(ancestor==decor)break;
+                if(!(ancestor.getParent() instanceof View))return null;
+                ancestor=(View)ancestor.getParent();
+            }
+            Rect visible=new Rect();
+            if(!view.getGlobalVisibleRect(visible)||visible.width()<view.getWidth()||visible.height()<view.getHeight())return null;
+            int[] xy=new int[2];view.getLocationOnScreen(xy);
+            bounds[n]=new Rect(xy[0],xy[1],xy[0]+view.getWidth(),xy[1]+view.getHeight());
+            android.widget.TextView text=(android.widget.TextView)view;
+            android.text.Layout label=text.getLayout();
+            if(label==null)return null;
+            labels[n]=LocaleController.getString(strings[n]);
+            assertEquals("Native privacy choice must retain its exact localized label",labels[n],text.getText().toString());
+            assertTrue("Privacy choice must be at least 48dp wide",view.getWidth()>=org.telegram.messenger.AndroidUtilities.dp(48));
+            assertTrue("Privacy choice must be at least 48dp tall",view.getHeight()>=org.telegram.messenger.AndroidUtilities.dp(48));
+            assertTrue("Privacy choice must have real visible label text",label.getLineCount()>0);
+            for(int line=0;line<label.getLineCount();line++) {
+                assertEquals("A privacy choice must not be truncated",0,label.getEllipsisCount(line));
+                assertTrue("Actual privacy label must fit the native layout width",label.getLineWidth(line)<=label.getWidth()+1);
+            }
+            assertEquals("Actual privacy label layout must retain all text",labels[n].length(),label.getLineEnd(label.getLineCount()-1));
+            assertTrue("Actual privacy label must fit the native target height",
+                    label.getHeight()<=view.getHeight()-text.getCompoundPaddingTop()-text.getCompoundPaddingBottom());
+            actionColors[n]=text.getCurrentTextColor();
+        }
+        for(int i=0;i<bounds.length;i++)for(int j=i+1;j<bounds.length;j++)
+            assertFalse("Privacy choices must not overlap",Rect.intersects(bounds[i],bounds[j]));
+        return new StoryPromptFrame(decor,bounds,actionColors,surface,labels);
+    }
+
+    private static StoryPromptFrame awaitStoryPromptFrame(LaunchActivity activity,AlertDialog dialog,View[] originalDecor,String step) throws Exception {
+        long deadline=SystemClock.uptimeMillis()+15000;
+        StoryPromptFrame previous=null;
+        while(SystemClock.uptimeMillis()<deadline) {
+            StoryPromptFrame current=boundedImportCall(step+" window readiness",()->storyPromptFrame(activity,dialog,originalDecor),true);
+            if(current!=null&&current.same(previous)) {
+                java.util.concurrent.CountDownLatch committed=new java.util.concurrent.CountDownLatch(1);
+                Runnable callback=committed::countDown;
+                android.view.ViewTreeObserver observer=boundedImportCall(step+" actual frame request",()->{
+                    StoryPromptFrame now=storyPromptFrame(activity,dialog,originalDecor);
+                    if(!current.same(now))return null;
+                    assertTrue("Native story prompt must use actual hardware rendering",current.decor.isHardwareAccelerated());
+                    android.view.ViewTreeObserver tree=current.decor.getViewTreeObserver();
+                    tree.registerFrameCommitCallback(callback);
+                    current.decor.invalidate();
+                    return tree;
+                },true);
+                if(observer!=null) {
+                    try {
+                        long remaining=deadline-SystemClock.uptimeMillis();
+                        assertTrue("Actual story prompt frame did not commit",remaining>0&&committed.await(remaining,java.util.concurrent.TimeUnit.MILLISECONDS));
+                    } finally {
+                        boundedImportCall(step+" frame callback cleanup",()->{
+                            if(observer.isAlive())observer.unregisterFrameCommitCallback(callback);
+                            return null;
+                        },true);
+                    }
+                    StoryPromptFrame after=boundedImportCall(step+" committed bounds",()->storyPromptFrame(activity,dialog,originalDecor),true);
+                    if(current.same(after))return after;
+                }
+            }
+            previous=current;
+            SystemClock.sleep(50);
+        }
+        throw new AssertionError("Actual story prompt never became focused, attached and settled: "+step);
+    }
+
+    private static void captureStoryPrompt(Instrumentation instrumentation,LaunchActivity activity,AlertDialog dialog,View[] originalDecor,String name) throws Exception {
+        scenario(instrumentation,name);
+        StoryPromptFrame rendered=awaitStoryPromptFrame(activity,dialog,originalDecor,name);
+        boolean publish=!"false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true"));
+        File directory=instrumentation.getTargetContext().getExternalFilesDir("banana-smoke");
+        assertNotNull(directory);
+        if(publish)assertTrue(directory.isDirectory()||directory.mkdirs());
+        File target=new File(directory,name+".png"),partial=new File(directory,name+".png.partial");
+        AtomicBoolean abandoned=new AtomicBoolean();
+        try {
+            boundedImportCall("actual story prompt screenshot",()->{
+                Bitmap bitmap=instrumentation.getUiAutomation().takeScreenshot();
+                assertNotNull(bitmap);
+                Bitmap readable=bitmap;
+                try {
+                    if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
+                    if(bitmap.getConfig()==Bitmap.Config.HARDWARE) {
+                        readable=bitmap.copy(Bitmap.Config.ARGB_8888,false);
+                        assertNotNull("Actual privacy action pixels must be readable",readable);
+                    }
+                    // Required even when screenshots are not published. Pair real core glyphs
+                    // and their own actual opaque background for every native choice (>=4.5:1).
+                    rendered.assertActionInk(readable);
+                    if(publish) {
+                        try(FileOutputStream output=new FileOutputStream(partial)) {
+                            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,output));
+                        }
+                    }
+                    if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Screenshot cancelled");
+                } finally {
+                    if(readable!=null&&readable!=bitmap)readable.recycle();
+                    bitmap.recycle();
+                    if(abandoned.get())partial.delete();
+                }
+                return null;
+            },false);
+            assertTrue("Story screenshot must still show the same focused prompt",boundedImportCall("story screenshot active after capture",
+                    ()->rendered.same(storyPromptFrame(activity,dialog,originalDecor)),true));
+            if(publish)assertTrue("Publish only completed actual story screenshot",partial.renameTo(target));
+        } catch(RuntimeException|AssertionError error) {
+            abandoned.set(true);partial.delete();throw error;
+        }
+    }
+
+    private static void inputStoryPrompt(Instrumentation instrumentation,LaunchActivity activity,AlertDialog dialog,
+                                         View[] originalDecor,int choice,String step) throws Exception {
+        // Recompute the point AFTER the screenshot, not before a delayed capture.
+        StoryPromptFrame frame=awaitStoryPromptFrame(activity,dialog,originalDecor,step);
+        assertTrue("Story input must target current exact focused bounds",boundedImportCall(step+" final input bounds",
+                ()->frame.same(storyPromptFrame(activity,dialog,originalDecor)),true));
+        scenario(instrumentation,step+"-input-begin");
+        AtomicBoolean abandoned=new AtomicBoolean();
+        try {boundedImportCall(step+" physical input",()->{
+            if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Story input cancelled");
+            if(choice==3) {
+                // Real Back key input, not direct Dialog.cancel()/dismiss().
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+            } else {
+                Rect target=frame.bounds[choice];
+                long now=SystemClock.uptimeMillis();
+                MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,target.centerX(),target.centerY(),0);
+                down.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                boolean downDelivered=false,upDelivered=false;
+                try {
+                    downDelivered=instrumentation.getUiAutomation().injectInputEvent(down,true);
+                    assertTrue("Story physical down must be delivered",downDelivered);
+                    if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Story input cancelled");
+                    MotionEvent up=MotionEvent.obtain(now,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,target.centerX(),target.centerY(),0);
+                    up.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                    try {
+                        upDelivered=instrumentation.getUiAutomation().injectInputEvent(up,true);
+                        assertTrue("Story physical up must be delivered",upDelivered);
+                    } finally {up.recycle();}
+                } finally {
+                    if(downDelivered&&!upDelivered) {
+                        MotionEvent cancel=MotionEvent.obtain(now,SystemClock.uptimeMillis(),MotionEvent.ACTION_CANCEL,target.centerX(),target.centerY(),0);
+                        cancel.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                        try {instrumentation.getUiAutomation().injectInputEvent(cancel,false);} finally {cancel.recycle();}
+                    }
+                    down.recycle();
+                }
+            }
+            return null;
+        },false);} catch(RuntimeException|AssertionError error){abandoned.set(true);throw error;}
+        scenario(instrumentation,step+"-input-complete");
+    }
+
+    /** Failure-only diagnostic from the actual currently presented native window.
+     * It cannot satisfy the required named story screenshot or mask the assertion. */
+    private static void captureStoryPromptFailure(Instrumentation instrumentation,String step,Throwable failure) {
+        if("false".equalsIgnoreCase(InstrumentationRegistry.getArguments().getString("banana_capture_screenshots","true")))return;
+        String name="failure-story-prompt-"+java.util.UUID.randomUUID();
+        try {
+            scenario(instrumentation,step+"-"+name);
+            File directory=instrumentation.getTargetContext().getExternalFilesDir("banana-smoke");
+            assertNotNull(directory);assertTrue(directory.isDirectory()||directory.mkdirs());
+            File target=new File(directory,name+".png"),partial=new File(directory,name+".png.partial");
+            AtomicBoolean abandoned=new AtomicBoolean();
+            try {
+                boundedImportCall("story failure-only actual screenshot",()->{
+                    Bitmap bitmap=instrumentation.getUiAutomation().takeScreenshot();
+                    assertNotNull(bitmap);
+                    try {
+                        if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Failure capture cancelled");
+                        try(FileOutputStream output=new FileOutputStream(partial)) {
+                            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,output));
+                        }
+                        if(abandoned.get()||Thread.currentThread().isInterrupted())throw new AssertionError("Failure capture cancelled");
+                    } finally {
+                        bitmap.recycle();
+                        if(abandoned.get())partial.delete();
+                    }
+                    return null;
+                },false);
+                assertTrue("Publish only completed diagnostic frame",partial.renameTo(target));
+            } catch(RuntimeException|AssertionError error) {
+                abandoned.set(true);partial.delete();throw error;
+            }
+        } catch(RuntimeException|AssertionError diagnosticError) {
+            failure.addSuppressed(diagnosticError);
+        }
+    }
+
     private static void checkStoryPromptChoices(Instrumentation instrumentation, LaunchActivity activity, String name) throws Exception {
-        int[] buttons = {DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEUTRAL, DialogInterface.BUTTON_NEGATIVE, 0};
         StoryPrivacyPrompt.Choice[] expected = {StoryPrivacyPrompt.Choice.ENABLE_GHOST, StoryPrivacyPrompt.Choice.OPEN_NORMALLY,
                 StoryPrivacyPrompt.Choice.CANCEL, StoryPrivacyPrompt.Choice.CANCEL};
-        for (int i = 0; i < buttons.length; i++) {
-            await(instrumentation, activity::hasWindowFocus, "The host must regain focus before the next dialog");
-            AtomicReference<StoryPrivacyPrompt.Choice> selected = new AtomicReference<>();
-            java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
-            AlertDialog[] dialog = new AlertDialog[1];
-            instrumentation.runOnMainSync(() -> {
-                dialog[0] = StoryPrivacyPrompt.create(activity, org.telegram.ui.Components.BananaTheme.COLORS, choice -> {
-                    calls.incrementAndGet(); selected.set(choice);
-                });
-                dialog[0].show();
-            });
-            await(instrumentation, () -> dialog[0].isShowing() && dialog[0].getButton(DialogInterface.BUTTON_POSITIVE).getWidth() > 0,
-                    "Story privacy choices must be visible");
-            int[] point = new int[2];
-            final int button = buttons[i];
-            instrumentation.runOnMainSync(() -> {
-                Rect[] bounds = new Rect[3];
-                for (int j = 0; j < 3; j++) {
-                    View view = dialog[0].getButton(buttons[j]);
-                    int[] xy = new int[2]; view.getLocationOnScreen(xy);
-                    bounds[j] = new Rect(xy[0], xy[1], xy[0] + view.getWidth(), xy[1] + view.getHeight());
-                    assertTrue(view.isShown());
-                    android.widget.TextView text = (android.widget.TextView) view;
-                    assertNotNull(text.getLayout());
-                    for (int line = 0; line < text.getLayout().getLineCount(); line++) {
-                        assertEquals("A privacy choice must not be truncated", 0, text.getLayout().getEllipsisCount(line));
-                    }
+        for(int i=0;i<expected.length;i++) {
+            String step=name+"-story-choice-"+i+"-"+expected[i].name();
+            try {
+                await(instrumentation,activity::hasWindowFocus,"The host must regain focus before the next dialog");
+                AtomicReference<StoryPrivacyPrompt.Choice> selected=new AtomicReference<>();
+                java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+                java.util.concurrent.atomic.AtomicInteger dismissed=new java.util.concurrent.atomic.AtomicInteger();
+                AlertDialog dialog=boundedImportCall("show actual story prompt",()->{
+                    assertStoryOwner(activity);
+                    AlertDialog prompt=StoryPrivacyPrompt.create(activity,org.telegram.ui.Components.BananaTheme.COLORS,choice->{
+                        calls.incrementAndGet();selected.set(choice);
+                    },dismissed::incrementAndGet);
+                    prompt.show();
+                    return prompt;
+                },true);
+                View[] originalDecor={null};
+                if(i==0)captureStoryPrompt(instrumentation,activity,dialog,originalDecor,name+"-story-prompt");
+                inputStoryPrompt(instrumentation,activity,dialog,originalDecor,i,step);
+                long deadline=SystemClock.uptimeMillis()+15000;
+                boolean closed=false;
+                while(SystemClock.uptimeMillis()<deadline&&!closed) {
+                    closed=boundedImportCall(step+" actual dismissal",()->{
+                        assertStoryOwner(activity);
+                        assertTrue("Privacy choice may report at most one callback",calls.get()<=1);
+                        assertTrue("Privacy prompt may report at most one dismissal",dismissed.get()<=1);
+                        return selected.get()!=null&&dismissed.get()==1&&dialog.isDismissed()&&!dialog.isShowing()&&
+                                originalDecor[0]!=null&&!originalDecor[0].isAttachedToWindow()&&activity.hasWindowFocus();
+                    },true);
+                    if(!closed)SystemClock.sleep(50);
                 }
-                assertFalse("Privacy choices must not overlap", Rect.intersects(bounds[0], bounds[1]));
-                assertFalse("Privacy choices must not overlap", Rect.intersects(bounds[0], bounds[2]));
-                assertFalse("Privacy choices must not overlap", Rect.intersects(bounds[1], bounds[2]));
-                if (button != 0) {
-                    View view = dialog[0].getButton(button);
-                    view.getLocationOnScreen(point); point[0] += view.getWidth() / 2; point[1] += view.getHeight() / 2;
+                if(!closed) {
+                    String state=boundedImportCall(step+" terminal state",()->"selected="+selected.get()+", calls="+calls.get()+
+                            ", dismissed="+dismissed.get()+", showing="+dialog.isShowing()+", decorAttached="+
+                            (originalDecor[0]!=null&&originalDecor[0].isAttachedToWindow())+", hostFocused="+activity.hasWindowFocus(),true);
+                    throw new AssertionError("The selected privacy choice must dismiss the dialog: "+step+"; "+state);
                 }
-            });
-            SystemClock.sleep(250);
-            if (i == 0) capture(instrumentation, name + "-story-prompt");
-            if (button == 0) instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
-            else tap(instrumentation, point[0], point[1]);
-            await(instrumentation, () -> selected.get() != null && !dialog[0].isShowing(), "The selected privacy choice must dismiss the dialog");
-            assertEquals(expected[i], selected.get());
-            assertEquals("Button plus dismissal must report only one choice", 1, calls.get());
+                assertEquals(expected[i],selected.get());
+                assertEquals("Button plus dismissal must report only one choice",1,calls.get());
+                assertEquals("The actual prompt must report exactly one dismissal",1,dismissed.get());
+            } catch(Exception|AssertionError failure) {
+                captureStoryPromptFailure(instrumentation,step,failure);
+                throw failure;
+            }
         }
     }
     private static void tap(Instrumentation instrumentation, float x, float y) {

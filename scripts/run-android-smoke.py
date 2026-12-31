@@ -174,8 +174,9 @@ def clear_screens():
         raise SystemExit(f'Could not remove old screenshots: {output.decode(errors="replace").strip()}')
 
 
-def pull_screens():
-    destination = args.output_dir / 'screens'
+def pull_screens(destination=None):
+    if destination is None:
+        destination = args.output_dir / 'screens'
     pull = subprocess.run([adb, '-s', args.serial, 'pull', SCREENS, str(destination)], cwd=root, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     if not pull.returncode:
@@ -333,6 +334,15 @@ if instrumentation_failed:
     if logcat_stream_path.exists():
         first_attempt_logcat += '\n--- Captured warnings and errors ---\n' + logcat_stream_path.read_text(errors='replace')[-500000:]
     (args.output_dir / 'logcat-attempt1.log').write_text(first_attempt_logcat)
+    # Keep actual first-attempt visuals BEFORE clearing the app. They are
+    # diagnostics only, never part of the final required screens/ inventory.
+    if not args.no_screenshots:
+        try:
+            first_pulled, first_pull_log = pull_screens(args.output_dir / 'screens-attempt1')
+            (args.output_dir / 'screenshots-attempt1.log').write_text(
+                f'Collected first-attempt diagnostic screenshots: {first_pulled}\n' + first_pull_log)
+        except (OSError, ValueError, tarfile.TarError, subprocess.TimeoutExpired, SystemExit) as error:
+            (args.output_dir / 'screenshots-attempt1.log').write_text(f'First-attempt screenshot collection unavailable: {error}\n')
     if not service_ready('activity') and not wait_for_system():
         stop_logcat_stream()
         (args.output_dir / 'instrumentation.log').write_text(output)
