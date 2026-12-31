@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare and independently verify minimally exported, exact-source live test DC evidence."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import re
@@ -42,46 +43,94 @@ def png_screen_ok(path):
     return min(width,height)>=240 and max(width,height)>=400
 
 
+class AttestationError(ValueError):
+    pass
+
+
+@contextmanager
+def attestation_stage(code):
+    try:
+        yield
+    except (ValueError,OSError,subprocess.SubprocessError,zipfile.BadZipFile) as exc:
+        # Only fixed source-controlled stage codes may escape; no tool output or paths.
+        raise AttestationError(code) from exc
+
+
+def aapt_dump(aapt,mode,path,*args):
+    return subprocess.check_output([str(aapt),"dump",mode,str(path),*args],
+                                   text=True,stderr=subprocess.DEVNULL,timeout=120)
+
+
+def verify_test_manifest(aapt,path):
+    # badging is a summary, and its instrumentation fields vary by aapt version.
+    # Read the actual binary AndroidManifest instead, requiring one exact runner/target
+    # on the SAME instrumentation element (not unrelated attributes elsewhere).
+    tree=aapt_dump(aapt,"xmltree",path,"AndroidManifest.xml")
+    nodes=list(re.finditer(r"(?m)^([ ]*)E: instrumentation(?:[ \t].*)?$",tree))
+    require(len(nodes)==1,"Expected exactly one instrumentation element")
+    node=nodes[0]
+    indent=len(node.group(1))
+    tail=tree[node.end():]
+    lines=[]
+    for line in tail.splitlines():
+        if not line.strip():continue
+        if len(line)-len(line.lstrip(" "))<=indent:break
+        if line.lstrip(" ").startswith("E:"):break
+        lines.append(line)
+    for attr,expected in (("name","androidx.test.runner.AndroidJUnitRunner"),("targetPackage",PACKAGE)):
+        values=[re.fullmatch(rf' +A: android:{attr}(?:\(0x[0-9a-fA-F]+\))?="([^"]+)"(?: \(Raw: "[^"]*"\))? *',line) for line in lines]
+        require([m.group(1) for m in values if m]==[expected],"Wrong instrumentation runner/target package")
+
+
 def apk_metadata(path,aapt,package,app):
-    meta=subprocess.check_output([str(aapt),"dump","badging",str(path)],text=True)
-    require(f"package: name='{package}'" in meta,"Unexpected package")
+    with attestation_stage("app_manifest" if app else "test_manifest"):
+        meta=aapt_dump(aapt,"badging",path)
+        require(re.findall(r"(?m)^package: name='([^']+)'",meta)==[package],"Unexpected package")
+        if app:require(re.search(r"(?m)^application-debuggable[ \t]*$",meta) is not None,"Not a debug APK")
+        else:verify_test_manifest(aapt,path)
+    with attestation_stage("app_zip_abi" if app else "test_zip_abi"):
+        return verify_apk_zip(path,app)
+
+
+def verify_apk_zip(path,app):
     with zipfile.ZipFile(path) as z:
         names=z.namelist()
         require(len(names)==len(set(names)) and z.testzip() is None,"Invalid APK ZIP")
         native={n.split("/")[1] for n in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so",n)}
         if app:
-            require("application-debuggable" in meta,"Not a debug APK")
             require(native=={"x86_64"} and any(re.fullmatch(r"lib/x86_64/libtmessages[^/]*\.so",n) for n in names),
                     "Expected actual x86_64-only Telegram native APK")
         else:
-            require(f"targetPackage='{PACKAGE}'" in meta and "androidx.test.runner.AndroidJUnitRunner" in meta,
-                    "Wrong test runner/target package")
             require(native<= {"x86_64"},"Wrong instrumentation ABI")
     return digest(path)
 
 
 def prepare(a):
-    require(subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()==a.commit,"Wrong checkout")
-    paths=sorted((ROOT/"TMessagesProj_AppStandalone/build").rglob("*.apk"))
-    apps=[p for p in paths if "androidtest" not in str(p).lower()]
-    tests=[p for p in paths if "androidtest" in str(p).lower()]
-    require(len(apps)==len(tests)==1,"Expected exactly one app and one test APK")
+    with attestation_stage("checkout"):
+        require(subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()==a.commit,"Wrong checkout")
+    with attestation_stage("apk_inventory"):
+        paths=sorted((ROOT/"TMessagesProj_AppStandalone/build").rglob("*.apk"))
+        apps=[p for p in paths if "androidtest" not in str(p).lower()]
+        tests=[p for p in paths if "androidtest" in str(p).lower()]
+        require(len(apps)==len(tests)==1,"Expected exactly one app and one test APK")
     app_hash=apk_metadata(apps[0],a.aapt,PACKAGE,True)
     test_hash=apk_metadata(tests[0],a.aapt,PACKAGE+".test",False)
-    bundle=ROOT/"build/banana-rust-artifacts"/f"banana-rust-bundle-x86_64-{a.commit}"/"manifest.json"
-    native=ROOT/"TMessagesProj/jni/prebuild/lib/x86_64/libtgrust.a"
-    attestation=json.loads(bundle.read_text())
-    native_hash=digest(native)
-    require(attestation.get("source_commit")==a.commit and attestation.get("abi")=="x86_64" and
-            attestation.get("engine_abi")==6 and attestation.get("archive_sha256")==native_hash,
-            "Wrong restored exact-source Rust ABI bundle")
-    a.input.mkdir(parents=True,exist_ok=False)
-    (a.input/"app.apk").symlink_to(apps[0].resolve())
-    (a.input/"test.apk").symlink_to(tests[0].resolve())
-    a.output.mkdir(parents=True,exist_ok=True)
-    (a.output/BUILD).write_text(json.dumps({"commit":a.commit,"package":PACKAGE,"debug":True,
-        "abi":"x86_64","app_sha256":app_hash,"test_sha256":test_hash,"rust_archive_sha256":native_hash,
-        "rust_manifest_sha256":digest(bundle)},indent=2)+"\n")
+    with attestation_stage("rust_bundle"):
+        bundle=ROOT/"build/banana-rust-artifacts"/f"banana-rust-bundle-x86_64-{a.commit}"/"manifest.json"
+        native=ROOT/"TMessagesProj/jni/prebuild/lib/x86_64/libtgrust.a"
+        attestation=json.loads(bundle.read_text())
+        native_hash=digest(native)
+        require(isinstance(attestation,dict) and attestation.get("source_commit")==a.commit and attestation.get("abi")=="x86_64" and
+                attestation.get("engine_abi")==6 and attestation.get("archive_sha256")==native_hash,
+                "Wrong restored exact-source Rust ABI bundle")
+    with attestation_stage("proof_write"):
+        a.input.mkdir(parents=True,exist_ok=False)
+        (a.input/"app.apk").symlink_to(apps[0].resolve())
+        (a.input/"test.apk").symlink_to(tests[0].resolve())
+        a.output.mkdir(parents=True,exist_ok=True)
+        (a.output/BUILD).write_text(json.dumps({"commit":a.commit,"package":PACKAGE,"debug":True,
+            "abi":"x86_64","app_sha256":app_hash,"test_sha256":test_hash,"rust_archive_sha256":native_hash,
+            "rust_manifest_sha256":digest(bundle)},indent=2)+"\n")
 
 
 def finalize(build_dir,run_dir,output,commit,guest_destroyed,job_passed):
@@ -154,5 +203,7 @@ def main():
 
 if __name__=="__main__":
     try:main()
+    except AttestationError as exc:
+        raise SystemExit("Exact-source live QA attestation failed: "+str(exc)) from None
     except (ValueError,OSError,subprocess.SubprocessError,zipfile.BadZipFile):
         raise SystemExit("Exact-source live QA evidence unavailable or failed")

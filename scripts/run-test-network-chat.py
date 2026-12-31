@@ -9,6 +9,7 @@ import subprocess
 
 from telegram_test_network_guard import lock, verify, cmd, adb_shell, require, no_preexisting_identity
 from android_qa_evidence import successful_tests, instrumentation_completed
+from live_test_dc_evidence import apk_metadata, AttestationError
 
 ROOT=Path(__file__).resolve().parents[1]
 PACKAGE="org.telegram.messenger.web"
@@ -43,13 +44,13 @@ def main():
     p.add_argument("--explicit-test-network-only",action="store_true")
     a=p.parse_args()
     require(a.explicit_test_network_only,"Explicit opt-in required")
-    def badging(apk):
-        return subprocess.check_output([str(a.aapt),"dump","badging",str(apk)],text=True)
-    app_meta=badging(a.app);test_meta=badging(a.test)
-    require(f"package: name='{PACKAGE}'" in app_meta and "application-debuggable" in app_meta,
-            "Only the intended debug APK is permitted")
-    require(f"package: name='{TEST_PACKAGE}'" in test_meta and f"targetPackage='{PACKAGE}'" in test_meta,
-            "Wrong instrumentation APK")
+    # Repeat full APK verification immediately before the network lock/install.
+    # The verifier emits only fixed stage codes on malformed or wrong APKs.
+    try:
+        apk_metadata(a.app,a.aapt,PACKAGE,True)
+        apk_metadata(a.test,a.aapt,TEST_PACKAGE,False)
+    except AttestationError as exc:
+        raise SystemExit("Live runner APK attestation failed: "+str(exc)) from None
     require(not a.output.exists(),"Evidence output must not exist")
     a.output.mkdir(parents=True)
     manifest={"commit":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
