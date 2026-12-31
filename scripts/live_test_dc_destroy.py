@@ -135,6 +135,7 @@ def terminate(identity,sdk):
             return
         require(current==(pid,start))
         adb_present()  # Refuse unrelated or malformed inventory immediately before signal.
+        verify_scope_proof()  # Never signal on an absent or stale run ownership proof.
         signal.pidfd_send_signal(fd,signal.SIGKILL)
     except ProcessLookupError:
         pass
@@ -175,6 +176,9 @@ def preflight():
     marker("avd_preflight_fresh")
     for item in (avd/(AVD+".avd"),avd/(AVD+".ini")):
         require(not os.path.lexists(item))
+    marker("avd_preflight_guest_absent")
+    require(not adb_present())
+    require(not guests(sdk_home(require_emulator=False)))
     # Never overwrite ownership evidence from another job/attempt.
     fd=os.open(proof,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
     with os.fdopen(fd,"w") as handle:
@@ -182,14 +186,20 @@ def preflight():
     marker("avd_preflight_verified")
 
 
-def cleanup_avd():
-    marker("avd_cleanup_scope")
+def verify_scope_proof():
+    marker("avd_verify_ownership")
     avd,proof,identity=cleanup_scope()
     fd=os.open(proof,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
     with os.fdopen(fd,"r") as handle:
         st=os.fstat(handle.fileno())
         require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o600 and st.st_size<=4096)
         require(json.load(handle)==identity)
+    return avd,proof
+
+
+def cleanup_avd():
+    marker("avd_cleanup_scope")
+    avd,proof=verify_scope_proof()
     directory=avd/(AVD+".avd")
     ini=avd/(AVD+".ini")
     marker("avd_cleanup_identity")
@@ -215,9 +225,17 @@ def cleanup_avd():
     proof.unlink()
     marker("avd_cleanup_verified")
 
-def destroy():
+def sdk_home(require_emulator=True):
     sdk=Path(os.environ["ANDROID_HOME"]).resolve(strict=True)
-    require((sdk/"emulator").is_dir())
+    require(sdk.is_dir() and (not require_emulator or (sdk/"emulator").is_dir()))
+    return sdk
+
+
+def destroy():
+    # always() may run after failed preflight. Missing/wrong ownership means
+    # no process probes, signals or AVD cleanup even when names happen to match.
+    verify_scope_proof()
+    sdk=sdk_home()
     marker("validate_adb_inventory")
     adb_present()  # Offline dedicated device is fine; unrelated transport is not.
     marker("inspect_dedicated_guest")

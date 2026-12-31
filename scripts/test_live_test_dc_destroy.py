@@ -30,7 +30,7 @@ class DedicatedDestroyTest(unittest.TestCase):
             self.assertFalse(destroy.dedicated(args,exe,self.sdk,uid))
 
     def test_pidfd_stale_and_exact_owner(self):
-        with patch.object(destroy.os,"pidfd_open",return_value=17),patch.object(destroy.os,"close") as close,patch.object(destroy.signal,"pidfd_send_signal") as kill,patch.object(destroy,"adb_present",return_value=True):
+        with patch.object(destroy.os,"pidfd_open",return_value=17),patch.object(destroy.os,"close") as close,patch.object(destroy.signal,"pidfd_send_signal") as kill,patch.object(destroy,"adb_present",return_value=True),patch.object(destroy,"verify_scope_proof"):
             with patch.object(destroy,"inspect_entry",return_value=(123,999)):
                 with self.assertRaises(ValueError):destroy.terminate((123,100),self.sdk)
             kill.assert_not_called()
@@ -61,14 +61,14 @@ class DedicatedDestroyTest(unittest.TestCase):
             with self.assertRaises(ValueError):guard.root_ready("emulator-5554")
 
     def test_teardown_does_not_signal_unverified_or_accept_offline(self):
-        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"guests",side_effect=ValueError("unverified")),patch.object(destroy,"adb_present",return_value=True),patch.object(destroy,"terminate") as kill,contextlib.redirect_stdout(io.StringIO()):
+        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"verify_scope_proof"),patch.object(destroy,"guests",side_effect=ValueError("unverified")),patch.object(destroy,"adb_present",return_value=True),patch.object(destroy,"terminate") as kill,contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(ValueError):destroy.destroy()
             kill.assert_not_called()
-        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"guests",return_value=[]),patch.object(destroy,"adb_present",return_value=True),patch.object(destroy.time,"monotonic",side_effect=[0,1,61]),patch.object(destroy.time,"sleep"),contextlib.redirect_stdout(io.StringIO()):
+        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"verify_scope_proof"),patch.object(destroy,"guests",return_value=[]),patch.object(destroy,"adb_present",return_value=True),patch.object(destroy.time,"monotonic",side_effect=[0,1,61]),patch.object(destroy.time,"sleep"),contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(ValueError):destroy.destroy()
 
     def test_unrelated_inventory_refuses_before_signal_or_process_probe(self):
-        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"guests") as guests,patch.object(destroy,"adb_present",side_effect=ValueError("unrelated")),patch.object(destroy,"terminate") as kill,contextlib.redirect_stdout(io.StringIO()):
+        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"verify_scope_proof"),patch.object(destroy,"guests") as guests,patch.object(destroy,"adb_present",side_effect=ValueError("unrelated")),patch.object(destroy,"terminate") as kill,contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(ValueError):destroy.destroy()
             guests.assert_not_called()
             kill.assert_not_called()
@@ -90,7 +90,7 @@ class DedicatedDestroyTest(unittest.TestCase):
             avd=home/".android"/"avd"
             env={"HOME":str(home),"RUNNER_TEMP":str(runner_temp),"ANDROID_AVD_HOME":str(avd),
                  "GITHUB_RUN_ID":"1","GITHUB_RUN_ATTEMPT":"2","GITHUB_SHA":"a"*40}
-            with patch.dict(os.environ,env),patch.object(destroy.pwd,"getpwuid",return_value=Mock(pw_dir=str(home))),contextlib.redirect_stdout(io.StringIO()):
+            with patch.dict(os.environ,env),patch.object(destroy.pwd,"getpwuid",return_value=Mock(pw_dir=str(home))),patch.object(destroy,"sdk_home",return_value=self.sdk),patch.object(destroy,"adb_present",return_value=False),patch.object(destroy,"guests",return_value=[]),contextlib.redirect_stdout(io.StringIO()):
                 destroy.preflight()
                 sibling=avd/"other.avd"; sibling.mkdir(); (sibling/"untouched").write_text("data")
                 named=avd/(destroy.AVD+".avd"); ini=avd/(destroy.AVD+".ini")
@@ -123,7 +123,35 @@ class DedicatedDestroyTest(unittest.TestCase):
             named=avd/(destroy.AVD+".avd"); named.symlink_to(base/"does-not-exist")
             env={"HOME":str(home),"RUNNER_TEMP":str(runner_temp),"ANDROID_AVD_HOME":str(avd),
                  "GITHUB_RUN_ID":"1","GITHUB_RUN_ATTEMPT":"2","GITHUB_SHA":"a"*40}
-            with patch.dict(os.environ,env),patch.object(destroy.pwd,"getpwuid",return_value=Mock(pw_dir=str(home))),contextlib.redirect_stdout(io.StringIO()):
+            with patch.dict(os.environ,env),patch.object(destroy.pwd,"getpwuid",return_value=Mock(pw_dir=str(home))),patch.object(destroy,"sdk_home",return_value=self.sdk),patch.object(destroy,"adb_present",return_value=False),patch.object(destroy,"guests",return_value=[]),contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaises(ValueError):destroy.preflight()
                 self.assertFalse((runner_temp/destroy.OWNERSHIP).exists())
                 self.assertTrue(named.is_symlink())
+
+    def test_missing_or_wrong_ownership_never_probes_or_signals(self):
+        import tempfile
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp);home=base/"home";home.mkdir();runner_temp=base/"runner";runner_temp.mkdir()
+            avd=home/".android"/"avd";avd.mkdir(parents=True)
+            env={"HOME":str(home),"RUNNER_TEMP":str(runner_temp),"ANDROID_AVD_HOME":str(avd),
+                 "GITHUB_RUN_ID":"1","GITHUB_RUN_ATTEMPT":"2","GITHUB_SHA":"a"*40}
+            with patch.dict(os.environ,env),patch.object(destroy.pwd,"getpwuid",return_value=Mock(pw_dir=str(home))),patch.object(destroy,"adb_present",return_value=False) as adb,patch.object(destroy,"guests",return_value=[(123,100)]) as guests,patch.object(destroy,"terminate") as kill,contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(FileNotFoundError):destroy.destroy()
+                proof=runner_temp/destroy.OWNERSHIP
+                proof.write_text(json.dumps({"run_id":"other"}));proof.chmod(0o600)
+                with self.assertRaises(ValueError):destroy.destroy()
+                adb.assert_not_called();guests.assert_not_called();kill.assert_not_called()
+                proof.unlink()
+                # Pre-existing process without paths is also not ours.
+                with patch.object(destroy,"sdk_home",return_value=self.sdk):
+                    with self.assertRaises(ValueError):destroy.preflight()
+                self.assertFalse(proof.exists())
+                with self.assertRaises(FileNotFoundError):destroy.destroy()
+                self.assertEqual(guests.call_count,1)
+                kill.assert_not_called()
+
+    def test_ownership_rechecked_immediately_before_pidfd_signal(self):
+        with patch.object(destroy.os,"pidfd_open",return_value=17),patch.object(destroy.os,"close"),patch.object(destroy,"inspect_entry",return_value=(123,100)),patch.object(destroy,"adb_present",return_value=True),patch.object(destroy,"verify_scope_proof",side_effect=ValueError("stale")),patch.object(destroy.signal,"pidfd_send_signal") as kill:
+            with self.assertRaises(ValueError):destroy.terminate((123,100),self.sdk)
+            kill.assert_not_called()
