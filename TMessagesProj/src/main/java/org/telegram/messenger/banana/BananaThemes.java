@@ -33,7 +33,27 @@ public final class BananaThemes {
             applyCream(colors);
         } else if (GRAPHITE.equals(theme.name)) {
             applyGraphite(colors);
+        } else if ((CLASSIC_WHITE.equals(theme.name) || CLASSIC_BLACK.equals(theme.name))
+                && theme.pathToFile == null && theme.assetName != null
+                && theme.currentAccentId < 100 && theme == Theme.getTheme(theme.name)) {
+            applyClassic(colors, CLASSIC_BLACK.equals(theme.name));
         }
+    }
+
+    private static void applyClassic(SparseIntArray colors, boolean dark) {
+        // Preserve the native blue gradient and native selection/ripple mechanics. These
+        // are palette defaults, not overrides of per-chat resource-provider colours.
+        put(colors, Theme.key_chat_outBubble, dark ? BananaClassicPalette.BLACK_OUT : BananaClassicPalette.WHITE_OUT);
+        put(colors, Theme.key_chat_outBubbleGradient1, dark ? BananaClassicPalette.BLACK_GRADIENT : BananaClassicPalette.WHITE_GRADIENT);
+        put(colors, Theme.key_chat_outBubbleSelected, dark ? BananaClassicPalette.BLACK_SELECTED : BananaClassicPalette.WHITE_SELECTED);
+        putAll(colors, BananaClassicPalette.PRIMARY,
+                Theme.key_chat_messageTextOut, Theme.key_chat_outReplyNameText, Theme.key_chat_outReplyMessageText,
+                Theme.key_chat_outReplyLine, Theme.key_chat_outReplyLine2);
+        putAll(colors, BananaClassicPalette.SECONDARY,
+                Theme.key_chat_outReplyMediaMessageText, Theme.key_chat_outReplyMediaMessageSelectedText,
+                Theme.key_chat_outTimeText, Theme.key_chat_outTimeSelectedText);
+        put(colors, Theme.key_chat_topPanelMessage, dark
+                ? BananaClassicPalette.BLACK_PANEL_SECONDARY : BananaClassicPalette.WHITE_PANEL_SECONDARY);
     }
 
     private static void applyCream(SparseIntArray colors) {

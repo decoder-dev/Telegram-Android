@@ -1,6 +1,7 @@
 """Source contract for the real attached preview; never fake readiness with global idleness."""
 from pathlib import Path
 import unittest
+import re
 
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT/"TMessagesProj_AppStandalone/src/androidTest/java/org/telegram/banana/DialogSignatureFixtureTest.java"
@@ -79,5 +80,41 @@ class DialogSignatureWaitContract(unittest.TestCase):
             self.assertIn(token,source)
         self.assertNotIn("setCurrentUser(",source)
         self.assertLess(source.index("for(Ink region:ink)region.assertOn(readable)"),source.index("bitmap.compress"))
+
+    def test_classic_palette_full_opaque_gradient_and_panel_contrast(self):
+        source=(ROOT/"TMessagesProj/src/main/java/org/telegram/messenger/banana/BananaClassicPalette.java").read_text()
+        colors={n:int(v,16) for n,v in re.findall(r"public static final int (\w+) = 0x([0-9a-fA-F]+)",source)}
+        def rgb(c):return ((c>>16)&255,(c>>8)&255,c&255)
+        def lum(c):
+            return sum(k*(x/255/12.92 if x/255<=.04045 else ((x/255+.055)/1.055)**2.4)
+                       for k,x in zip((.2126,.7152,.0722),c))
+        def ratio(a,b):return (max(lum(a),lum(b))+.05)/(min(lum(a),lum(b))+.05)
+        def mix(a,b,alpha):return tuple(round(x*(1-alpha)+y*alpha) for x,y in zip(a,b))
+        # All channels of every linear intermediate / solid-selected colour are bounded
+        # by the maximum of the two source gradient stops and the selected solid.
+        # Use conservative white tint (including recoloured peer reply lines) and the
+        # entire 0x1e ripple, not the mid-bubble color from the example screenshot.
+        white=(255,255,255)
+        secondary=(min(rgb(colors["SECONDARY"])),)*3 # hue adaptation of near-white text
+        for prefix,dark in (("WHITE",False),("BLACK",True)):
+            stops=[rgb(colors[prefix+"_"+role]) for role in ("OUT","GRADIENT","SELECTED")]
+            brightest=tuple(max(c[i] for c in stops) for i in range(3))
+            self.assertGreaterEqual(ratio(secondary,brightest),4.7)
+            selected=mix(brightest,white,20/255) if dark else brightest # night selected overlay is 0x14ffffff; day default is black
+            tinted=mix(selected,white,(31 if dark else 30)/255)
+            ripple=mix(tinted,white,30/255)
+            self.assertGreaterEqual(ratio(secondary,ripple),4.7)
+            # Worst possible blur backdrop with the actual default top-panel alpha .76.
+            panel=mix(white,(26,26,27),.76) if dark else mix((0,0,0),white,.76)
+            self.assertGreaterEqual(ratio(rgb(colors[prefix+"_PANEL_SECONDARY"]),panel),4.7)
+        themes=(ROOT/"TMessagesProj/src/main/java/org/telegram/messenger/banana/BananaThemes.java").read_text()
+        self.assertIn("theme.pathToFile == null && theme.assetName != null",themes)
+        self.assertIn("theme.currentAccentId < 100 && theme == Theme.getTheme(theme.name)",themes)
+        self.assertIn("applyClassic(colors, CLASSIC_BLACK.equals(theme.name))",themes)
+        fixture=SOURCE.read_text()
+        for role in ("Classic outgoing body gradient","Classic quote author gradient","Classic quoted filename gradient","Classic outgoing timestamp gradient","Classic business bot status"):
+            self.assertIn(role,fixture)
+        self.assertIn("actual same-row gradient contrast",fixture)
+        self.assertIn("lacks actual paired glyph and native gradient pixels",fixture)
 
 if __name__=="__main__":unittest.main()

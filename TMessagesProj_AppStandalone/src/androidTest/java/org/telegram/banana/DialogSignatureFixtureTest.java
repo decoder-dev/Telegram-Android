@@ -26,6 +26,7 @@ import org.junit.Test;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.banana.BananaDocumentInk;
 import org.telegram.messenger.banana.BananaPalette;
+import org.telegram.messenger.banana.BananaThemePolicy;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
@@ -38,6 +39,7 @@ import org.telegram.tlgen.TLGen_User;
 import org.telegram.tlgen.TLGen_User_user;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.RadialProgress2;
+import org.telegram.ui.Components.ReplyMessageLine;
 import org.telegram.ui.Components.MediaActionDrawable;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Business.BusinessBotButton;
@@ -358,6 +360,7 @@ public class DialogSignatureFixtureTest {
     private static final class Ink {
         final String label; final Rect rect; final int color;
         int surface; double minimum;
+        int gradientLow,gradientHigh; boolean gradient;
         Ink(String label,View view,int x,int y,int width,int height,int color) {
             this.label=label;this.color=color;
             int[] screen=new int[2];view.getLocationOnScreen(screen);
@@ -368,13 +371,52 @@ public class DialogSignatureFixtureTest {
         Ink onSurface(int background, double ratio) {
             surface=background;minimum=ratio;return this;
         }
+        Ink onGradient(int low,int high,double ratio) {
+            gradientLow=low;gradientHigh=high;minimum=ratio;gradient=true;return this;
+        }
         private static boolean near(int a,int b) {
             return Math.abs(Color.red(a)-Color.red(b))<=2 && Math.abs(Color.green(a)-Color.green(b))<=2 &&
                     Math.abs(Color.blue(a)-Color.blue(b))<=2;
         }
         void assertOn(Bitmap bitmap) {
             assertInk(bitmap,rect,color,label);
-            if(minimum>0)assertContrast(bitmap,rect,color,surface,minimum,label);
+            if(gradient)assertGradientContrast(bitmap);
+            else if(minimum>0)assertContrast(bitmap,rect,color,surface,minimum,label);
+        }
+        private boolean gradientPixel(int value) {
+            for(int shift=0;shift<=16;shift+=8) {
+                int component=(value>>>shift)&255;
+                int a=(gradientLow>>>shift)&255,b=(gradientHigh>>>shift)&255;
+                if(component<Math.min(a,b)-3||component>Math.max(a,b)+3)return false;
+            }
+            return true;
+        }
+        private void assertGradientContrast(Bitmap bitmap) {
+            // The native bubble uses a vertical gradient; pair actual glyph pixels with
+            // same-row repeated background pixels from its own content/quote region.
+            // Prefer the brightest matching surface in that row (worst for light ink).
+            int paired=0,rows=0;
+            for(int y=rect.top;y<rect.bottom;y++) {
+                int background=0;
+                double weakest=Double.MAX_VALUE;
+                for(int x=rect.left+1;x<rect.right-1;x++) {
+                    int value=bitmap.getPixel(x,y);
+                    if(!gradientPixel(value)||value!=bitmap.getPixel(x-1,y)||value!=bitmap.getPixel(x+1,y))continue;
+                    double ratio=BananaPalette.contrast(color,value);
+                    if(ratio<weakest) {weakest=ratio;background=value;}
+                }
+                if(weakest==Double.MAX_VALUE)continue;
+                boolean found=false;
+                for(int x=rect.left;x<rect.right;x++) {
+                    int value=bitmap.getPixel(x,y);
+                    if(!near(value,color))continue;
+                    assertTrue(label+" actual same-row gradient contrast < "+minimum,
+                            BananaPalette.contrast(value,background)>=minimum);
+                    paired++;found=true;
+                }
+                if(found)rows++;
+            }
+            assertTrue(label+" lacks actual paired glyph and native gradient pixels",paired>=10&&rows>=2);
         }
         static void assertContrast(Bitmap bitmap,Rect rect,int color,int surface,double minimum,String label) {
             // Measure both actual flat-core colours; AA fringe or glyph bounding boxes alone
@@ -460,7 +502,7 @@ public class DialogSignatureFixtureTest {
         // The official preview parent draws content after the underlying cell selection pass.
         // Its normal/pressed glyph is still measured against its actual own loader.
         if(pressed&&selectedOverlay!=0)bubble=androidx.core.graphics.ColorUtils.compositeColors(selectedOverlay,bubble);
-        return new Ink[]{
+        Ink[] common=new Ink[]{
                 new Ink("PDF filename",doc,tx+offset,ty,title.getWidth(),title.getHeight(),name).onSurface(bubble,4.5),
                 new Ink("PDF metadata",doc,tx,iy,info.getWidth(),info.getHeight(),metadata).onSurface(bubble,4.5),
                 new Ink("PDF menu dots",doc,(int)field(doc,"otherX"),(int)field(doc,"otherY"),
@@ -472,6 +514,47 @@ public class DialogSignatureFixtureTest {
                 new Ink("Reply author",reply,quoteX,quoteY,quoteAuthor.getWidth(),quoteAuthor.getHeight(),quoteAuthor.getPaint().getColor()),
                 new Ink("Business bot title",botTitle,0,0,botTitle.getWidth(),botTitle.getHeight(),botTitle.getPaint().getColor())
         };
+        String palette=Theme.getActiveTheme().name;
+        if(!BananaThemePolicy.WHITE.equals(palette)&&!BananaThemePolicy.BLACK.equals(palette))return common;
+        int low=reply.getThemedColor(Theme.key_chat_outBubble);
+        int high=reply.getThemedColor(Theme.key_chat_outBubbleGradient1);
+        assertEquals("Native Classic solid gradient base required",255,Color.alpha(low));
+        assertEquals("Native Classic gradient stop required",255,Color.alpha(high));
+        ReplyMessageLine line=(ReplyMessageLine)field(reply,"replyLine");
+        int quoteTint=line.getBackgroundColor();
+        // Cover the actual native tint, including a still-settling tint animation.
+        int quoteHigh=androidx.core.graphics.ColorUtils.compositeColors(quoteTint,high);
+        Layout excerpt=reply.replyTextLayout;
+        assertNotNull(excerpt);
+        assertFalse("Synthetic file reply is not a task or poll option",(boolean)field(reply,"isReplyTaskOrPollOption"));
+        int excerptX=reply.replyTextRTL&&reply.replyTextOffset>0
+                ? (int)(reply.replySelectorRect.right-AndroidUtilities.dp(8)-excerpt.getWidth())
+                : reply.replyStartX-AndroidUtilities.dp(1)+AndroidUtilities.dp(10);
+        int excerptY=(int)(reply.replyStartY+AndroidUtilities.dp(3)-AndroidUtilities.dp(1)
+                +Theme.chat_replyNamePaint.getTextSize()+AndroidUtilities.dp(5));
+        int quoteRight=(int)reply.replySelectorRect.right-AndroidUtilities.dp(8);
+        int bodyRight=reply.getBackgroundDrawableRight()-AndroidUtilities.dp(8);
+        Layout time=reply.timeLayout;
+        assertNotNull(time);
+        int timeX=(int)(float)field(reply,"drawTimeX"),timeY=(int)(float)field(reply,"drawTimeY");
+        AnimatedTextView botSubtitle=(AnimatedTextView)field(bar,"subtitleView");
+        Ink[] all=java.util.Arrays.copyOf(common,common.length+5);
+        all[common.length]=new Ink("Classic outgoing body gradient",reply,reply.textX,reply.textY,
+                bodyRight-reply.textX,reply.getMessageObject().textHeight(),Theme.getColor(Theme.key_chat_messageTextOut))
+                .onGradient(low,high,4.5);
+        all[common.length+1]=new Ink("Classic quote author gradient",reply,quoteX,quoteY,
+                Math.min(quoteAuthor.getWidth(),quoteRight-quoteX),quoteAuthor.getHeight(),quoteAuthor.getPaint().getColor())
+                .onGradient(low,quoteHigh,4.5);
+        all[common.length+2]=new Ink("Classic quoted filename gradient",reply,excerptX,excerptY,
+                Math.min(excerpt.getWidth(),quoteRight-excerptX),excerpt.getHeight(),excerpt.getPaint().getColor())
+                .onGradient(low,quoteHigh,4.5);
+        all[common.length+3]=new Ink("Classic outgoing timestamp gradient",reply,timeX,timeY,
+                time.getWidth(),time.getHeight(),reply.getThemedColor(Theme.key_chat_outTimeText))
+                .onGradient(low,high,4.5);
+        all[common.length+4]=new Ink("Classic business bot status",botSubtitle,0,0,
+                botSubtitle.getWidth(),botSubtitle.getHeight(),botSubtitle.getPaint().getColor())
+                .onSurface(Theme.getColor(Theme.key_windowBackgroundWhite),4.5);
+        return all;
     }
 
     private static ChatMessageCell cell(LaunchActivity host,LinearLayout parent,MessageObject message,boolean near,int paneWidth,Theme.ResourcesProvider provider) {
