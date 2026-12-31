@@ -4,21 +4,22 @@ import os
 import re
 import shlex
 import subprocess
+import time
 
 DC4 = ("149.154.175.40", "149.154.167.40", "149.154.175.117")
 CHAIN = "BANANA_TEST_ONLY"
 PACKAGE = "org.telegram.messenger.web"
 
 
-def cmd(serial, *args):
-    p = subprocess.run(["adb", "-s", serial, *args], capture_output=True, text=True, timeout=120)
+def cmd(serial, *args, timeout=120):
+    p = subprocess.run(["adb", "-s", serial, *args], capture_output=True, text=True, timeout=timeout)
     if p.returncode:
         raise ValueError("Required emulator guard command failed")
     return p.stdout.strip()
 
 
-def adb_shell(serial, *args):
-    return cmd(serial, "shell", *args)
+def adb_shell(serial, *args, timeout=120):
+    return cmd(serial, "shell", *args, timeout=timeout)
 
 
 def expected(ipv6=False):
@@ -105,11 +106,13 @@ def no_preexisting_identity(serial, allowed=()):
 
 
 def guest_paths_safe(serial):
+    checkpoint("guest_proxy_routes")
     values=[adb_shell(serial,"settings","get","global",key) for key in PROXY_SETTINGS]
     routes=[adb_shell(serial,"ip","route","get",ip) for ip in DC4]
     links=adb_shell(serial,"ip","-o","link","show")
     connectivity=adb_shell(serial,"dumpsys","connectivity")
     for route in routes:validate_proxy(values,links,route,connectivity)
+    checkpoint("guest_firewall_redirections")
     for tool in ("iptables","ip6tables"):
         validate_nat(adb_shell(serial,tool,"-w","-t","nat","-S"))
         # TPROXY can rewrite an apparently valid endpoint without a NAT-table redirect.
@@ -139,15 +142,19 @@ def validate_host_redirection(nat,mangle):
 
 
 def host_paths_safe(serial):
+    checkpoint("host_adb_redirections")
     validate_adb(serial,cmd(serial,"forward","--list"),cmd(serial,"reverse","--list"),cmd(serial,"emu","redir","list"))
+    checkpoint("host_proxy_routes")
     require(not any(os.environ.get(k) for k in ("http_proxy","https_proxy","all_proxy","HTTP_PROXY","HTTPS_PROXY","ALL_PROXY")),
             "Host proxy environment configured")
     for ip in DC4:validate_host_route(host_command("ip","route","get",ip))
+    checkpoint("host_firewall_redirections")
     for tool in ("iptables","ip6tables"):
         validate_host_redirection(host_command("sudo","-n",tool,"-w","-t","nat","-S"),
                                   host_command("sudo","-n",tool,"-w","-t","mangle","-S"))
     # A stock emulator uses its own standard virtual NAT. Refuse arbitrary QEMU
     # network overrides or host HTTP proxy. Read process command line privately.
+    checkpoint("host_emulator_process")
     found=[]
     for entry in __import__("pathlib").Path("/proc").iterdir():
         if not entry.name.isdecimal():continue
@@ -161,20 +168,49 @@ def host_paths_safe(serial):
                 "Explicit emulator proxy/network/bridge override present")
 
 
+def checkpoint(stage):
+    # Only literal call-site stage names, never command outputs or exception text.
+    print("LIVE_GUARD_STAGE="+stage, flush=True)
+
+
 def verify(serial):
+    checkpoint("verify_host")
     host_paths_safe(serial)
+    checkpoint("verify_guest_paths")
     guest_paths_safe(serial)
+    checkpoint("verify_firewall")
     for ipv6, tool in ((False,"iptables"), (True,"ip6tables")):
         validate(adb_shell(serial,tool,"-w","-S",CHAIN),
                  adb_shell(serial,tool,"-w","-S","OUTPUT"),
                  adb_shell(serial,tool,"-w","-S","FORWARD"),ipv6)
 
 
+def root_ready(serial):
+    checkpoint("adb_root_request")
+    cmd(serial,"root",timeout=15)
+    checkpoint("adb_root_ready")
+    deadline=time.monotonic()+60
+    while time.monotonic()<deadline:
+        try:
+            # wait-for-device alone does not prove the restarted adbd accepts shell.
+            cmd(serial,"wait-for-device",timeout=5)
+            if (adb_shell(serial,"id","-u",timeout=5)=="0"
+                    and adb_shell(serial,"getprop","ro.kernel.qemu",timeout=5)=="1"
+                    and adb_shell(serial,"getprop","ro.hardware",timeout=5) in ("ranchu","goldfish")):
+                return
+        except (ValueError,OSError,subprocess.SubprocessError):
+            pass
+        time.sleep(1)
+    raise ValueError("Root emulator transport did not become ready")
+
+
 def lock(serial, source):
+    checkpoint("fresh_emulator")
     require(serial.startswith("emulator-") and serial.removeprefix("emulator-").isdigit(),"only emulator serial")
     require(adb_shell(serial,"getprop","ro.kernel.qemu")=="1","not disposable emulator")
     require(adb_shell(serial,"getprop","ro.hardware") in ("ranchu","goldfish"),"unexpected hardware")
     # Cross-check exact source's official test block and absence from production block.
+    checkpoint("pinned_test_addresses")
     data=source.read_text()
     part=data.split("void ConnectionsManager::initDatacenters",1)[-1]
     before, sep, after=part.partition("if (!testBackend)")
@@ -184,21 +220,27 @@ def lock(serial, source):
     for ip in DC4:
         require(ipaddress.ip_address(ip).version==4 and f'"{ip}", 443' in test and f'"{ip}"' not in prod,
                 "pinned test/production address overlap or missing")
+    checkpoint("fresh_packages")
     require(not any(line.startswith("package:org.telegram.") for line in adb_shell(serial,"pm","list","packages").splitlines()),"Telegram package already installed; refuse non-fresh emulator")
-    cmd(serial,"root");cmd(serial,"wait-for-device")
-    require(adb_shell(serial,"id","-u")=="0","adbd root required")
+    root_ready(serial)
+    checkpoint("host_paths")
     host_paths_safe(serial)
+    checkpoint("guest_paths")
     guest_paths_safe(serial)
+    checkpoint("fresh_identity")
     no_preexisting_identity(serial)
     # Never unlock: on partial error leave the device denied until it is destroyed.
+    checkpoint("default_deny")
     for tool in ("iptables","ip6tables"):
         adb_shell(serial,tool,"-w","-P","OUTPUT","DROP")
         adb_shell(serial,tool,"-w","-P","FORWARD","DROP")
         adb_shell(serial,tool,"-w","-I","OUTPUT","1","-j","DROP")
         adb_shell(serial,tool,"-w","-I","FORWARD","1","-j","DROP")
+    checkpoint("test_only_allowlist")
     for ipv6,tool in ((False,"iptables"),(True,"ip6tables")):
         adb_shell(serial,tool,"-w","-N",CHAIN)
         for rule in expected(ipv6): adb_shell(serial,tool,"-w",*rule)
         # Earlier temporary DROP remains below this jump; no established-socket bypass.
         adb_shell(serial,tool,"-w","-I","OUTPUT","1","-j",CHAIN)
     verify(serial)
+    checkpoint("locked_verified")

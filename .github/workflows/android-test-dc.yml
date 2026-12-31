@@ -151,20 +151,8 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          # The pinned emulator action terminates its guest; verify teardown, never flush rules.
-          adb devices >/dev/null
-          if adb devices | grep -q '^emulator-5554[[:space:]]'; then
-            adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
-          fi
-          for attempt in $(seq 1 30); do
-            if ! adb devices | grep -q '^emulator-5554[[:space:]]' && ! pgrep -f '(^|/)qemu-system-[^ ]+' >/dev/null; then break; fi
-            sleep 2
-          done
-          adb devices >/dev/null
-          if adb devices | grep -q '^emulator-5554[[:space:]]' || pgrep -f '(^|/)qemu-system-[^ ]+' >/dev/null; then
-            echo 'Disposable emulator teardown not verified.'
-            exit 1
-          fi
+          # Verify only the exact dedicated guest; no network/firewall changes.
+          python3 scripts/live_test_dc_destroy.py
           avd_home="${ANDROID_AVD_HOME:-$RUNNER_TEMP/banana-live-test-avd}"
           test "$avd_home" = "$RUNNER_TEMP/banana-live-test-avd"
           rm -rf -- "$avd_home"

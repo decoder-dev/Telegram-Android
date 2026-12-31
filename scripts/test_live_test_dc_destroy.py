@@ -1,0 +1,65 @@
+import contextlib
+import io
+import os
+from pathlib import Path
+import subprocess
+import unittest
+from unittest.mock import patch, Mock
+
+import live_test_dc_destroy as destroy
+import telegram_test_network_guard as guard
+
+
+class DedicatedDestroyTest(unittest.TestCase):
+    sdk=Path("/sdk")
+    exe=sdk/"emulator/qemu/linux-x86_64/qemu-system-x86_64"
+    args=[b"qemu-system-x86_64",b"-avd",destroy.AVD.encode(),b"-port",b"5554"]
+
+    def test_only_exact_guest_and_sdk_user(self):
+        self.assertTrue(destroy.dedicated(self.args,self.exe,self.sdk,os.getuid()))
+        for args,exe,uid in (
+            (self.args+[b"@other"],self.exe,os.getuid()),
+            ([*self.args[:2],b"other",*self.args[3:]],self.exe,os.getuid()),
+            (self.args[:-1]+[b"5556"],self.exe,os.getuid()),
+            (self.args+[b"-ports",b"5554,5555"],self.exe,os.getuid()),
+            (self.args,Path("/foreign/emulator/qemu-system-x86_64"),os.getuid()),
+            (self.args,self.exe,os.getuid()+1)):
+            self.assertFalse(destroy.dedicated(args,exe,self.sdk,uid))
+
+    def test_pidfd_stale_and_exact_owner(self):
+        with patch.object(destroy.os,"pidfd_open",return_value=17),patch.object(destroy.os,"close") as close,patch.object(destroy.signal,"pidfd_send_signal") as kill:
+            with patch.object(destroy,"inspect_entry",return_value=(123,999)):
+                with self.assertRaises(ValueError):destroy.terminate((123,100),self.sdk)
+            kill.assert_not_called()
+            with patch.object(destroy,"inspect_entry",return_value=None):
+                destroy.terminate((123,100),self.sdk)
+            kill.assert_not_called()
+            with patch.object(destroy,"inspect_entry",return_value=(123,100)):
+                destroy.terminate((123,100),self.sdk)
+            kill.assert_called_once_with(17,destroy.signal.SIGKILL)
+            self.assertEqual(close.call_count,3)
+
+    def test_adb_offline_is_present_and_unrelated_fails(self):
+        for state in ("offline","device","unauthorized"):
+            with patch.object(destroy.subprocess,"run",return_value=Mock(returncode=0,stdout="List of devices attached\nemulator-5554\t"+state)):
+                self.assertTrue(destroy.adb_present())
+        with patch.object(destroy.subprocess,"run",return_value=Mock(returncode=0,stdout="List of devices attached\n")):
+            self.assertFalse(destroy.adb_present())
+        for stdout in ("unexpected","List of devices attached\nother\tdevice","List of devices attached\nemulator-5556\toffline"):
+            with patch.object(destroy.subprocess,"run",return_value=Mock(returncode=0,stdout=stdout)):
+                with self.assertRaises(ValueError):destroy.adb_present()
+
+    def test_root_ready_retries_stale_transport_requires_actual_hardware(self):
+        with patch.object(guard,"cmd",side_effect=["restarting",ValueError("private"),"",""]),patch.object(guard,"adb_shell",side_effect=["2000","0","1","ranchu"]) as shell,patch.object(guard.time,"sleep"),contextlib.redirect_stdout(io.StringIO()) as out:
+            guard.root_ready("emulator-5554")
+            self.assertEqual(shell.call_count,4)
+            self.assertNotIn("private",out.getvalue())
+        with patch.object(guard,"cmd",return_value=""),patch.object(guard,"adb_shell",return_value="2000"),patch.object(guard.time,"monotonic",side_effect=[0,1,61]),patch.object(guard.time,"sleep"),contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):guard.root_ready("emulator-5554")
+
+    def test_teardown_does_not_signal_unverified_or_accept_offline(self):
+        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"guests",side_effect=ValueError("unverified")),patch.object(destroy,"terminate") as kill,contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):destroy.destroy()
+            kill.assert_not_called()
+        with patch.dict(os.environ,{"ANDROID_HOME":"/sdk"}),patch.object(Path,"resolve",return_value=self.sdk),patch.object(Path,"is_dir",return_value=True),patch.object(destroy,"guests",return_value=[]),patch.object(destroy,"adb_present",return_value=True),patch.object(destroy.time,"monotonic",side_effect=[0,1,61]),patch.object(destroy.time,"sleep"),contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):destroy.destroy()

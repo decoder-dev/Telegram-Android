@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from telegram_test_network_guard import lock, verify, cmd, adb_shell, require, no_preexisting_identity
+from telegram_test_network_guard import lock, verify, cmd, adb_shell, require, no_preexisting_identity, checkpoint
 from android_qa_evidence import successful_tests, instrumentation_completed
 from live_test_dc_evidence import apk_metadata, AttestationError
 
@@ -46,6 +46,7 @@ def main():
     require(a.explicit_test_network_only,"Explicit opt-in required")
     # Repeat full APK verification immediately before the network lock/install.
     # The verifier emits only fixed stage codes on malformed or wrong APKs.
+    checkpoint("apk_reattest")
     try:
         apk_metadata(a.app,a.aapt,PACKAGE,True)
         apk_metadata(a.test,a.aapt,TEST_PACKAGE,False)
@@ -60,12 +61,14 @@ def main():
     try:
         lock(a.serial,ROOT/"TMessagesProj/jni/tgnet/ConnectionsManager.cpp")
         locked=True
+        checkpoint("locked_device_metadata")
         device={"api":adb_shell(a.serial,"getprop","ro.build.version.sdk"),"abi":adb_shell(a.serial,"getprop","ro.product.cpu.abi"),"page_size":adb_shell(a.serial,"getconf","PAGE_SIZE")}
         require(device=={"api":"33","abi":"x86_64","page_size":"4096"},"Wrong dedicated test emulator API/ABI/page size")
         manifest["device"]={"api":33,"abi":"x86_64","page_size":4096}
         require(TEST_PACKAGE not in adb_shell(a.serial,"pm","list","packages"),"test APK already installed")
         # All guest egress now restricted to the three official test DC TCP endpoints.
         for apk, allowed in ((a.app,(PACKAGE,)),(a.test,(PACKAGE,TEST_PACKAGE))):
+            checkpoint("install_app" if apk==a.app else "install_test")
             verify(a.serial)
             require("Success" in cmd(a.serial,"install","-t",str(apk.resolve())),"fresh APK installation failed")
             verify(a.serial)
@@ -73,14 +76,17 @@ def main():
         verify(a.serial)
         no_preexisting_identity(a.serial,(PACKAGE,TEST_PACKAGE))
         # Never capture raw device logs, identities, codes, secrets, screenshots of auth flow.
+        checkpoint("instrumentation_start")
         run=subprocess.run(["adb","-s",a.serial,"shell","am","instrument","-w","-r","-e","class",CLASS,
             "-e","banana_live_test_chat","YES",TEST_PACKAGE+"/androidx.test.runner.AndroidJUnitRunner"],
             capture_output=True,text=True,timeout=1800)
+        checkpoint("instrumentation_complete")
         manifest.update(result(run.stdout))
         verify(a.serial)
         if run.returncode or manifest["result"]!="success":
             manifest["result"]="unavailable_or_failed"
             raise ValueError("Live test unavailable or failed; no successful acceptance claimed")
+        checkpoint("synthetic_screenshots")
         for name in SHOTS:
             # Only two fixed screenshots taken AFTER ownership was established, in self chat.
             path=a.output/name
@@ -94,6 +100,7 @@ def main():
         if locked:
             # Keep network locked forever; destroy this disposable guest after this run.
             try:
+                checkpoint("locked_cleanup")
                 verify(a.serial)
                 adb_shell(a.serial,"am","force-stop",PACKAGE)
                 # Fresh installed QA package only; no selective deletion on personal devices.
