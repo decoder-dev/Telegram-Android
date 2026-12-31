@@ -1324,6 +1324,74 @@ public class BananaSmokeTest {
         }, "The native dialog action must be reachable");
         tap(instrumentation, xy[0], xy[1]);
     }
+    /** The previous Dialog may clear BaseFragment.visibleDialog before its window loses input.
+     * Wait for actual detachment and restored activity focus before a single next row tap. */
+    private static void tapRowAfterDialogDismissal(Instrumentation instrumentation, UniversalFragment screen,
+                                                    AlertDialog dismissed, View dismissedDecor, int id) {
+        await(instrumentation, () -> filterScreenReady(screen, dismissed, dismissedDecor),
+                "Export dialog window must detach and restore the filter screen's input focus");
+        Rect previous = new Rect();
+        int[] xy = new int[2];
+        await(instrumentation, () -> {
+            if (!filterScreenReady(screen, dismissed, dismissedDecor) ||
+                    screen.listView.isComputingLayout() ||
+                    screen.listView.getScrollState() != androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE ||
+                    screen.listView.getItemAnimator() != null && screen.listView.getItemAnimator().isRunning()) {
+                previous.setEmpty();
+                return false;
+            }
+            for (int n = 0; n < screen.listView.adapter.getItemCount(); n++) {
+                if (screen.listView.adapter.getItem(n).id != id) continue;
+                View row = screen.listView.findViewByPosition(n);
+                Rect visible = new Rect();
+                if (row == null || !row.isAttachedToWindow() || !row.isShown() || !row.isLaidOut() ||
+                        row.isLayoutRequested() || !row.getGlobalVisibleRect(visible) ||
+                        visible.height() < row.getHeight() || visible.width() < row.getWidth()) {
+                    previous.setEmpty();
+                    screen.listView.scrollToPosition(n);
+                    return false;
+                }
+                int[] location = new int[2];
+                row.getLocationOnScreen(location);
+                Rect current = new Rect(location[0], location[1], location[0] + row.getWidth(), location[1] + row.getHeight());
+                if (current.isEmpty() || !current.equals(previous)) {
+                    previous.set(current);
+                    return false;
+                }
+                xy[0] = current.centerX();
+                xy[1] = current.centerY();
+                return true;
+            }
+            previous.setEmpty();
+            return false;
+        }, "From Link row must have stable visible bounds in the focused filter screen");
+        // Never retry a tap or bypass the actual production UI click.
+        tap(instrumentation, xy[0], xy[1]);
+    }
+
+    private static boolean filterScreenReady(UniversalFragment screen, AlertDialog dismissed, View dismissedDecor) {
+        LaunchActivity activity = LaunchActivity.instance;
+        return activity != null && activity.hasWindowFocus() && activity.getActionBarLayout() != null &&
+                activity.getActionBarLayout().getLastFragment() == screen &&
+                !activity.getActionBarLayout().isTransitionAnimationInProgress() &&
+                !activity.getActionBarLayout().isSwipeInProgress() &&
+                screen.getVisibleDialog() == null && !dismissed.isShowing() && !dismissedDecor.isAttachedToWindow() &&
+                screen.listView != null && screen.listView.isAttachedToWindow() && screen.listView.isShown() &&
+                screen.listView.hasWindowFocus();
+    }
+
+    private static boolean hasVisibleDialogText(View view, String expected) {
+        if (!view.isShown()) return false;
+        if (view instanceof android.widget.TextView &&
+                expected.contentEquals(((android.widget.TextView) view).getText())) return true;
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int n = 0; n < group.getChildCount(); n++)
+                if (hasVisibleDialogText(group.getChildAt(n), expected)) return true;
+        }
+        return false;
+    }
+
     private static void checkImportDialogs(Instrumentation instrumentation, BananaFiltersActivity screen, FilterStore store, String name) throws Exception {
         tapRow(instrumentation, screen, 1);
         await(instrumentation, () -> !store.enabled(), "Disable filters before testing import");
@@ -1347,10 +1415,21 @@ public class BananaSmokeTest {
         AlertDialog exported = waitDialog(instrumentation, screen, null);
         capture(instrumentation, name + "-filter-export");
         instrumentation.runOnMainSync(() -> assertTrue(exported.getMessageTextView().getText().toString().contains("extra-fixture")));
+        View[] exportedDecor = new View[1];
+        instrumentation.runOnMainSync(() -> exportedDecor[0] = exported.getWindow().getDecorView());
+        assertNotNull(exportedDecor[0]);
         tapDialogButton(instrumentation, exported, DialogInterface.BUTTON_NEGATIVE);
         await(instrumentation, () -> screen.getVisibleDialog() == null, "Export must close without changing the clipboard or rules");
-        tapRow(instrumentation, screen, 6);
+        scenario(instrumentation, name + "-filter-export-dismissed");
+        tapRowAfterDialogDismissal(instrumentation, screen, exported, exportedDecor[0], 6);
+        scenario(instrumentation, name + "-filter-source-tapped");
         AlertDialog source = waitDialog(instrumentation, screen, null);
+        instrumentation.runOnMainSync(() -> {
+            assertTrue("The actual From Link dialog must open", hasVisibleDialogText(source.getWindow().getDecorView(),
+                    LocaleController.getString(R.string.BananaFiltersFromLink)));
+            assertEquals(LocaleController.getString(R.string.BananaFiltersSourceInfo),
+                    source.getMessageTextView().getText().toString());
+        });
         enterDialog(instrumentation, source, "https://evil.invalid/rules.json");
         tapDialogButton(instrumentation, source, DialogInterface.BUTTON_POSITIVE);
         AlertDialog rejected = waitDialog(instrumentation, screen, source);
